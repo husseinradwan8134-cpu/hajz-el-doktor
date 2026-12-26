@@ -183,10 +183,33 @@ function doctorCard(d) {
     <button class="btn ghost small" data-report="${esc(d.uid)}" data-name="${esc(d.name)}">${ICONS.flag} إبلاغ</button></div>
   </div>`;
 }
-function bindDoctorCards() {
-  app.querySelectorAll('[data-book]').forEach(b => b.onclick = () => openBooking(b.dataset.book));
-  app.querySelectorAll('[data-rate]').forEach(b => b.onclick = () => openRatings(b.dataset.rate));
-  app.querySelectorAll('[data-report]').forEach(b => b.onclick = () => openReport(b.dataset.report, b.dataset.name));
+function doctorCardCompact(d) {
+  const today = new Date();
+  const open = d.isOpen !== false && L.isWorkingDay(d, today) && !d.banned;
+  return `<div class="card doctor-mini" data-doctor-details="${esc(d.uid)}" role="button" tabindex="0">
+    ${d.photo ? `<img class="avatar" src="${esc(d.photo)}" alt="">` : `<div class="avatar avatar-fallback">${ICONS.stethoscope}</div>`}
+    <div class="name">د. ${esc(d.name)}</div>
+    <div class="muted mini-spec">${esc(d.specialty || '')}${d.ratingCount ? ' · <span class="star-glyph">★</span> ' + esc(d.ratingAvg) : ''}</div>
+    <span class="pill ${open ? 'open' : 'closed'}"><span class="online-dot ${open ? 'on' : 'off'}" aria-hidden="true"></span>${open ? 'متاح اليوم' : 'مغلق اليوم'}</span>
+    <p class="meta mini-clinic">${ICONS.building}<span>${esc(d.clinic || d.address || '')}</span></p>
+    <button class="btn small" data-book="${esc(d.uid)}">احجز موعدك</button>
+  </div>`;
+}
+function openDoctorDetails(doctorUid) {
+  const d = state.doctors.find(x => x.uid === doctorUid);
+  if (!d) return;
+  modal(doctorCard(d) + '<button class="btn ghost" onclick="closeModal()">إغلاق</button>');
+  bindDoctorCards($('#modalCard'));
+}
+function bindDoctorCards(root) {
+  const scope = root || app;
+  scope.querySelectorAll('[data-book]').forEach(b => b.onclick = e => { e.stopPropagation(); closeModal(); openBooking(b.dataset.book); });
+  scope.querySelectorAll('[data-rate]').forEach(b => b.onclick = () => openRatings(b.dataset.rate));
+  scope.querySelectorAll('[data-report]').forEach(b => b.onclick = () => openReport(b.dataset.report, b.dataset.name));
+  scope.querySelectorAll('[data-doctor-details]').forEach(c => {
+    c.onclick = () => openDoctorDetails(c.dataset.doctorDetails);
+    c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDoctorDetails(c.dataset.doctorDetails); } };
+  });
 }
 async function fetchDoctors() {
   const snap = await db.collection('doctors').get();
@@ -211,7 +234,7 @@ async function renderPatientHome(keepSearch) {
     (state.role !== 'doctor' && !state.user ? `<button class="btn black" id="guestBtn">الدخول كزائر</button>
       <button class="btn ghost" id="loginBtn">تسجيل الدخول إلى حسابك</button>
       <button class="btn ghost" id="newAccountBtn2">إنشاء حساب جديد</button>` : '') +
-    (list.length ? list.map(doctorCard).join('') : '<p class="muted">لا يوجد أطباء مسجلون بعد، أو لا توجد نتيجة للبحث.</p>');
+    (list.length ? '<div class="doctors-grid">' + list.map(doctorCardCompact).join('') + '</div>' : '<p class="muted">لا يوجد أطباء مسجلون بعد، أو لا توجد نتيجة للبحث.</p>');
   bindDoctorCards();
   $('#patientSearchBtn').onclick = openSearch;
   $('#codeLookupBtn').onclick = openCodeLookup;
