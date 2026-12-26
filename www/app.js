@@ -107,12 +107,18 @@ async function checkForUpdates(manual) {
     if (!res.ok) throw new Error('bad');
     const v = await res.json();
     if (L.isNewerVersion(APP_VERSION, APP_VERSION_CODE, v)) {
+      const key = 'hajz-update-firstseen-' + (v.versionCode || v.latestVersion || '');
+      let firstSeen = +localStorage.getItem(key) || 0;
+      if (!firstSeen) { firstSeen = Date.now(); localStorage.setItem(key, String(firstSeen)); }
+      const mandatory = L.updateMandatory(firstSeen, Date.now());
+      blockingUpdate = mandatory;
       modal(`<h2>يوجد تحديث جديد</h2>
         <p>الإصدار الجديد <b>${esc(v.latestVersion || '')}</b> متاح الآن، وإصدارك الحالي ${APP_VERSION}.</p>
         ${v.notes ? `<p class="muted">${esc(v.notes)}</p>` : ''}
+        ${mandatory ? '<p><b>أصبح هذا التحديث إلزامياً، ويجب تثبيته الآن لمتابعة استخدام التطبيق.</b></p>' : ''}
         <p class="muted small">عند الضغط على «تحديث الآن» سيُنزَّل التحديث، ثم سيطلب منك الهاتف تأكيد التثبيت، اضغط «تثبيت» لإكمال التحديث دون حذف بياناتك.</p>
         <a class="btn tel" href="${esc(v.apkUrl || '')}" target="_blank" rel="noopener">تحديث الآن</a>
-        <button class="btn ghost" onclick="closeModal()">لاحقاً</button>`);
+        ${mandatory ? '' : '<button class="btn ghost" onclick="closeModal()">التحديث لاحقاً</button>'}`);
       vibrateOnNotification();
     } else if (manual) toast('أنت تستخدم أحدث إصدار (' + APP_VERSION + ')');
   } catch (e) { if (manual) toast('تعذر التحقق من التحديثات، تحقق من الإنترنت.'); }
@@ -120,7 +126,8 @@ async function checkForUpdates(manual) {
 setTimeout(() => checkForUpdates(false), 3500);
 setInterval(() => checkForUpdates(false), 30 * 60 * 1000);
 function modal(html) { if (!html) return; $('#modalCard').innerHTML = html; $('#modal').hidden = false; }
-function closeModal() { $('#modal').hidden = true; $('#modalCard').innerHTML = ''; }
+let blockingUpdate = false;
+function closeModal() { if (blockingUpdate) return; $('#modal').hidden = true; $('#modalCard').innerHTML = ''; }
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
 function loading() { app.innerHTML = '<p style="text-align:center;padding:40px"><svg class="ecg" viewBox="0 0 220 44"><polyline points="0,22 60,22 78,22 90,6 104,38 114,22 220,22"/></svg></p>'; }
 function errText(e) {

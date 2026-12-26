@@ -112,12 +112,18 @@
     }
     return false;
   }
+
+  // Update postponement: mandatory once 5 days passed since first seen.
+  function updateMandatory(firstSeenMs, nowMs) {
+    if (!firstSeenMs) return false;
+    return (nowMs - firstSeenMs) >= 5 * 24 * 60 * 60 * 1000;
+  }
   return {
     DAY_NAMES: DAY_NAMES, validPhone: validPhone, validTripleName: validTripleName,
     canBook: canBook, phoneToEmail: phoneToEmail,
     parseTime: parseTime, fmtTime: fmtTime, dateKey: dateKey, isWorkingDay: isWorkingDay,
     bookableDates: bookableDates, approxMinutes: approxMinutes, aheadCount: aheadCount,
     makeCode: makeCode, searchDoctors: searchDoctors, searchPatients: searchPatients,
-    ratingAvg: ratingAvg, minutesUntilTurn: minutesUntilTurn, isNewerVersion: isNewerVersion
+    ratingAvg: ratingAvg, minutesUntilTurn: minutesUntilTurn, isNewerVersion: isNewerVersion, updateMandatory: updateMandatory
   };
 });
