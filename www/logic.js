@@ -99,12 +99,25 @@
     var nowMins = now.getHours() * 60 + now.getMinutes();
     return turn - nowMins;
   }
+
+  // True when remote version (semver and/or versionCode) is newer than current.
+  function isNewerVersion(curVer, curCode, remote) {
+    if (!remote) return false;
+    if (remote.versionCode && curCode && +remote.versionCode > +curCode) return true;
+    var a = String(curVer || '0').split('.').map(Number);
+    var b = String(remote.latestVersion || remote.version || '0').split('.').map(Number);
+    for (var i = 0; i < 3; i++) {
+      if ((b[i] || 0) > (a[i] || 0)) return true;
+      if ((b[i] || 0) < (a[i] || 0)) return false;
+    }
+    return false;
+  }
   return {
     DAY_NAMES: DAY_NAMES, validPhone: validPhone, validTripleName: validTripleName,
     canBook: canBook, phoneToEmail: phoneToEmail,
     parseTime: parseTime, fmtTime: fmtTime, dateKey: dateKey, isWorkingDay: isWorkingDay,
     bookableDates: bookableDates, approxMinutes: approxMinutes, aheadCount: aheadCount,
     makeCode: makeCode, searchDoctors: searchDoctors, searchPatients: searchPatients,
-    ratingAvg: ratingAvg, minutesUntilTurn: minutesUntilTurn
+    ratingAvg: ratingAvg, minutesUntilTurn: minutesUntilTurn, isNewerVersion: isNewerVersion
   };
 });

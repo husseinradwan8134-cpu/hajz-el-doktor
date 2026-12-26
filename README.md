@@ -48,3 +48,6 @@ npm ci
 npx cap sync android
 cd android && ./gradlew assembleRelease
 ```
+
+## التحديثات داخل التطبيق
+عند كل إصدار جديد: حدّث `docs/version.json` (latestVersion وversionCode وapkUrl وnotes) مع رفع الوسم، حتى يصل تنبيه التحديث لكل المستخدمين.

@@ -5,6 +5,8 @@ firebase.initializeApp(FIREBASE_CONFIG);
 const auth = firebase.auth();
 const db = firebase.firestore();
 const APP_VERSION = '1.0.6';
+const APP_VERSION_CODE = 7;
+const UPDATE_URL = 'https://husseinradwan8134-cpu.github.io/hajz-el-doktor/version.json';
 /* حفظ جلسة الدخول على الجهاز صراحةً حتى لا يخرج المستخدم عند إغلاق التطبيق */
 auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
 const L = window.HajzLogic;
@@ -97,6 +99,26 @@ async function showHeadsUp(title, body) {
     if (window.Notification && Notification.permission === 'granted') new Notification(title || 'حجز الدكتور', { body: body || '' });
   } catch (e) {}
 }
+
+/* فحص التحديثات: عند وجود إصدار أحدث يظهر تنبيه بزر تحديث مباشر */
+async function checkForUpdates(manual) {
+  try {
+    const res = await fetch(UPDATE_URL + '?t=' + Date.now(), { cache: 'no-store' });
+    if (!res.ok) throw new Error('bad');
+    const v = await res.json();
+    if (L.isNewerVersion(APP_VERSION, APP_VERSION_CODE, v)) {
+      modal(`<h2>يوجد تحديث جديد</h2>
+        <p>الإصدار الجديد <b>${esc(v.latestVersion || '')}</b> متاح الآن، وإصدارك الحالي ${APP_VERSION}.</p>
+        ${v.notes ? `<p class="muted">${esc(v.notes)}</p>` : ''}
+        <p class="muted small">عند الضغط على «تحديث الآن» سيُنزَّل التحديث، ثم سيطلب منك الهاتف تأكيد التثبيت، اضغط «تثبيت» لإكمال التحديث دون حذف بياناتك.</p>
+        <a class="btn tel" href="${esc(v.apkUrl || '')}" target="_blank" rel="noopener">تحديث الآن</a>
+        <button class="btn ghost" onclick="closeModal()">لاحقاً</button>`);
+      vibrateOnNotification();
+    } else if (manual) toast('أنت تستخدم أحدث إصدار (' + APP_VERSION + ')');
+  } catch (e) { if (manual) toast('تعذر التحقق من التحديثات، تحقق من الإنترنت.'); }
+}
+setTimeout(() => checkForUpdates(false), 3500);
+setInterval(() => checkForUpdates(false), 30 * 60 * 1000);
 function modal(html) { if (!html) return; $('#modalCard').innerHTML = html; $('#modal').hidden = false; }
 function closeModal() { $('#modal').hidden = true; $('#modalCard').innerHTML = ''; }
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
@@ -1079,6 +1101,7 @@ async function renderAccount() {
       ${accounts.map(a => `<p>${esc(a.name)} — <span dir="ltr">${esc(a.phone)}</span> — ${a.role === 'doctor' ? 'طبيب' : 'مريض'}${a.uid === state.user.uid ? ' · الحساب الحالي' : ''}</p>`).join('') || '<p class="muted">لا توجد حسابات محفوظة.</p>'}
       <p class="muted small">رقم حسابك: ${esc(state.user.uid)}</p>
       <p class="muted small">إصدار التطبيق: ${APP_VERSION}</p>
+      <button class="btn ghost small" id="checkUpdateBtn">التحقق من التحديثات (الإصدار الحالي ${APP_VERSION})</button>
       <div class="toggle-row"><span class="toggle-label">اهتزاز عند وصول إشعار</span>
       <input type="checkbox" id="vibrateToggle" ${localStorage.getItem('hajz-vibrate') === '0' ? '' : 'checked'} aria-label="اهتزاز عند وصول إشعار"></div></div>
     <button class="btn ghost" id="logoutBtn">تسجيل الخروج</button>
@@ -1117,6 +1140,7 @@ async function renderAccount() {
   };
   const cs = $('#clinicSettings'); if (cs) cs.onclick = async () => renderDoctorSettings((await myDoctorDoc()) || doctorStub());
   $('#switchRole').onclick = () => { localStorage.removeItem('hajz-role'); state.role = ''; renderRoleChoice(); };
+  const cu = $('#checkUpdateBtn'); if (cu) cu.onclick = () => checkForUpdates(true);
   const vt = $('#vibrateToggle');
   if (vt) vt.onchange = () => { localStorage.setItem('hajz-vibrate', vt.checked ? '1' : '0'); if (vt.checked) vibrateOnNotification(); toast(vt.checked ? 'تم تشغيل الاهتزاز عند وصول إشعار' : 'تم إيقاف الاهتزاز'); };
   $('#logoutBtn').onclick = async () => { state.view = 'account'; await auth.signOut(); toast('تم تسجيل الخروج'); renderAccount(); };
