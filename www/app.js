@@ -16,10 +16,11 @@ let state = {
 };
 
 function toast(msg) {
+  if (!msg) return;
   const t = $('#toast'); t.textContent = msg; t.hidden = false;
   clearTimeout(t._h); t._h = setTimeout(() => t.hidden = true, 3400);
 }
-function modal(html) { $('#modalCard').innerHTML = html; $('#modal').hidden = false; }
+function modal(html) { if (!html) return; $('#modalCard').innerHTML = html; $('#modal').hidden = false; }
 function closeModal() { $('#modal').hidden = true; $('#modalCard').innerHTML = ''; }
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
 function loading() { app.innerHTML = '<p style="text-align:center;padding:40px"><svg class="ecg" viewBox="0 0 220 44"><polyline points="0,22 60,22 78,22 90,6 104,38 114,22 220,22"/></svg></p>'; }
@@ -81,7 +82,7 @@ auth.onAuthStateChanged(async user => {
 });
 
 function renderRoleChoice() {
-  setChrome(false);
+  setChrome(false); closeModal(); $('#toast').hidden = true;
   app.innerHTML = `<h2 style="text-align:center;margin-top:30px">أنت دكتور ولا مريض؟</h2>
     <div class="big-choice">
       <button id="choosePatient">🧑 أنا مريض</button>
