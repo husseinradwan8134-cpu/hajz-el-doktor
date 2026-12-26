@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>حجز الدكتور</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="splash">
+  <div class="logo-heart" aria-hidden="true">
+    <svg viewBox="0 0 100 100"><path d="M50 84C20 62 8 44 8 29 8 15 19 6 31 6c8 0 15 4 19 11 4-7 11-11 19-11 12 0 23 9 23 23 0 15-12 33-42 55z" fill="#e11d48"/><polyline points="18,48 38,48 45,34 55,62 61,48 82,48" fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/></svg>
+  </div>
+  <h1>حجز الدكتور</h1>
+  <p class="wish">أتمنى لك السلامة</p>
+  <svg class="ecg" viewBox="0 0 220 44" aria-hidden="true"><polyline points="0,22 60,22 78,22 90,6 104,38 114,22 220,22"/></svg>
+</div>
+
+<header id="topbar" hidden>
+  <div class="brand">
+    <svg class="brand-logo" viewBox="0 0 100 100"><path d="M50 84C20 62 8 44 8 29 8 15 19 6 31 6c8 0 15 4 19 11 4-7 11-11 19-11 12 0 23 9 23 23 0 15-12 33-42 55z" fill="#e11d48"/><polyline points="18,48 38,48 45,34 55,62 61,48 82,48" fill="none" stroke="#fff" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/></svg>
+    <span id="topTitle">حجز الدكتور</span>
+  </div>
+  <button id="searchBtn" class="icon-btn" aria-label="بحث">🔍</button>
+</header>
+<div id="searchBar" hidden>
+  <input id="searchInput" type="search" placeholder="ابحث…">
+  <button id="searchClose" class="icon-btn" aria-label="إغلاق البحث">✕</button>
+</div>
+
+<main id="app"></main>
+<div id="toast" hidden></div>
+<div id="modal" hidden><div id="modalCard"></div></div>
+
+<nav id="bottomNav" hidden>
+  <button data-nav="home"><span>🏠</span>الرئيسية</button>
+  <button data-nav="notifications"><span>🔔</span>الإشعارات<b id="notifBadge" class="badge" hidden></b></button>
+  <button data-nav="history"><span>🗂️</span>سجل الحجوزات</button>
+  <button data-nav="emergency"><span>🚨</span>الطوارئ</button>
+  <button data-nav="account"><span>👤</span>حسابي</button>
+</nav>
+
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="logic.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

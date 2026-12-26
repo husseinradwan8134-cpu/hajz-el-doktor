@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "692676094739",
+    "project_id": "hajz-el-doktor",
+    "storage_bucket": "hajz-el-doktor.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:692676094739:android:e9cca7b84aa7f6170e08e6",
+        "android_client_info": {
+          "package_name": "com.hajzeldoktor.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBXr36EltrNn7_ZFlUhe7gX29sLKPwKU70"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

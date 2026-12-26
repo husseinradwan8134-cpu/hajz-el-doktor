@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">حجز الدكتور</string>
+    <string name="title_activity_main">حجز الدكتور</string>
+    <string name="package_name">com.hajzeldoktor.app</string>
+    <string name="custom_url_scheme">com.hajzeldoktor.app</string>
+</resources>
