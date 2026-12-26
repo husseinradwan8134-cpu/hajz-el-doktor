@@ -4,8 +4,8 @@ const FIREBASE_CONFIG = {"apiKey": "AIzaSyDStgvHJBTjh2vdNPNYytF414vws2CmAos", "a
 firebase.initializeApp(FIREBASE_CONFIG);
 const auth = firebase.auth();
 const db = firebase.firestore();
-const APP_VERSION = '1.0.9';
-const APP_VERSION_CODE = 10;
+const APP_VERSION = '1.0.10';
+const APP_VERSION_CODE = 11;
 const UPDATE_URL = 'https://husseinradwan8134-cpu.github.io/hajz-el-doktor/version.json';
 /* حفظ جلسة الدخول على الجهاز صراحةً حتى لا يخرج المستخدم عند إغلاق التطبيق */
 auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
@@ -1573,24 +1573,40 @@ function openRxChat(pt){
   };
 }
 
-/* ---------- المساعد الذكي (محلي: بحث أطباء + مساعدة استخدام، نطاق صارم) ---------- */
+/* ---------- المساعد الذكي: محادثة ثابتة + نموذج خارجي مجاني + بديل محلي ---------- */
 const ASSISTANT_TEXT = {
-  ar: { hello:'مرحباً، أنا المساعد الذكي في «حجز الدكتور». أساعدك في البحث عن أقرب طبيب متاح وفي شرح استخدام التطبيق. جرّب: «ابحث لي عن أقرب دكتور أطفال في القاهرة».',
+  ar: { hello:'مرحباً بك، أنا المساعد الذكي في «حجز الدكتور». أساعدك في الوصول إلى الطبيب المناسب المتاح، وأرشدك إلى كل ما تحتاجه داخل التطبيق. كيف أستطيع مساعدتك اليوم؟',
     maker:'المطور هو حسين رضوان.', refusal:'آسف، لا أستطيع الإجابة عن هذا السؤال. أنا هنا فقط لمساعدتك في البحث عن الأطباء واستخدام التطبيق.',
     found:'إليك أقرب الأطباء المتاحين على التطبيق:', none:'لم أجد طبيباً مطابقاً على التطبيق بعد. جرّب تخصصاً أو مدينة أخرى، أو تصفح قائمة الأطباء من الرئيسية.',
-    available:'متاح اليوم', closed:'مغلق اليوم', km:'كم', book:'احجز', away:'يبعد نحو' },
-  en: { hello:'Hello, I am the smart assistant in Doctor Booking. I help you find the nearest available doctor and explain how to use the app. Try: “Find the nearest pediatrician in Cairo”.',
+    available:'متاح اليوم', closed:'مغلق اليوم', km:'كم', book:'احجز', away:'يبعد نحو',
+    typing:'يكتب الآن…', clear:'مسح المحادثة', send:'إرسال', placeholder:'اكتب رسالتك هنا…',
+    privacy:'تُعالج رسائلك لتوليد الردود، ولا تُرسل بيانات حسابك أو حجوزاتك.',
+    chips:['أقرب طبيب متاح اليوم','كيف أستخدم التطبيق؟','ما التخصصات المتاحة؟'],
+    specialties:'التخصصات المتاحة على التطبيق حالياً:', specialtiesNone:'لا توجد تخصصات مسجلة على التطبيق بعد، وسيظهر الأطباء هنا فور تسجيلهم.' },
+  en: { hello:'Welcome, I am the smart assistant in Doctor Booking. I help you reach the right available doctor and guide you through everything in the app. How can I help you today?',
     maker:'The developer is Hussein Radwan.', refusal:'Sorry, I cannot answer that question. I am here only to help you find doctors and use the app.',
     found:'Here are the nearest available doctors on the app:', none:'I could not find a matching doctor on the app yet. Try another specialty or city, or browse the doctors list.',
-    available:'Available today', closed:'Closed today', km:'km', book:'Book', away:'about' },
-  ru: { hello:'Здравствуйте, я умный помощник в приложении «Запись к врачу». Помогу найти ближайшего доступного врача и объясню, как пользоваться приложением.',
+    available:'Available today', closed:'Closed today', km:'km', book:'Book', away:'about',
+    typing:'Typing…', clear:'Clear chat', send:'Send', placeholder:'Type your message here…',
+    privacy:'Your messages are processed to generate replies; your account and booking data are not sent.',
+    chips:['Nearest doctor available today','How do I use the app?','What specialties are available?'],
+    specialties:'Specialties currently available on the app:', specialtiesNone:'No specialties are registered on the app yet; doctors will appear here once they register.' },
+  ru: { hello:'Здравствуйте, я умный помощник в приложении «Запись к врачу». Помогу найти подходящего доступного врача и подскажу, как пользоваться приложением. Чем могу помочь сегодня?',
     maker:'Разработчик — Хусейн Радван.', refusal:'Извините, я не могу ответить на этот вопрос. Я здесь только для поиска врачей и помощи с приложением.',
     found:'Вот ближайшие доступные врачи в приложении:', none:'Подходящий врач в приложении пока не найден. Попробуйте другую специальность или город.',
-    available:'Доступен сегодня', closed:'Сегодня закрыто', km:'км', book:'Записаться', away:'примерно' },
-  es: { hello:'Hola, soy el asistente inteligente de Reserva de médico. Te ayudo a encontrar el médico disponible más cercano y a usar la app.',
+    available:'Доступен сегодня', closed:'Сегодня закрыто', km:'км', book:'Записаться', away:'примерно',
+    typing:'Печатает…', clear:'Очистить чат', send:'Отправить', placeholder:'Напишите сообщение…',
+    privacy:'Ваши сообщения обрабатываются для генерации ответов; данные аккаунта и записей не отправляются.',
+    chips:['Ближайший доступный врач сегодня','Как пользоваться приложением?','Какие специальности доступны?'],
+    specialties:'Специальности, доступные сейчас в приложении:', specialtiesNone:'В приложении пока нет зарегистрированных специальностей.' },
+  es: { hello:'Hola, soy el asistente inteligente de Reserva de médico. Te ayudo a llegar al médico disponible adecuado y te guío en todo lo que necesites dentro de la app. ¿Cómo puedo ayudarte hoy?',
     maker:'El desarrollador es Hussein Radwan.', refusal:'Lo siento, no puedo responder a eso. Solo estoy aquí para ayudarte a buscar médicos y usar la app.',
     found:'Estos son los médicos disponibles más cercanos en la app:', none:'Aún no encontré un médico que coincida en la app. Prueba otra especialidad o ciudad.',
-    available:'Disponible hoy', closed:'Cerrado hoy', km:'km', book:'Reservar', away:'a unos' }
+    available:'Disponible hoy', closed:'Cerrado hoy', km:'km', book:'Reservar', away:'a unos',
+    typing:'Escribiendo…', clear:'Borrar chat', send:'Enviar', placeholder:'Escribe tu mensaje…',
+    privacy:'Tus mensajes se procesan para generar respuestas; no se envían datos de tu cuenta ni de tus reservas.',
+    chips:['Médico disponible más cercano hoy','¿Cómo uso la app?','¿Qué especialidades hay?'],
+    specialties:'Especialidades disponibles ahora en la app:', specialtiesNone:'Aún no hay especialidades registradas en la app.' }
 };
 const ASSISTANT_HELP = {
   ar: { book:'للحجز: من الرئيسية اختر الطبيب، اضغط «احجز»، اكتب اسم المريض ثلاثياً ورقم الهاتف ورقماً بديلاً، اختر نوع الزيارة واليوم، ثم «تأكيد الحجز». ستصلك تذكرة برقم دورك ورمز الحجز، وتنبيهات قبل دورك.',
@@ -1602,6 +1618,7 @@ const ASSISTANT_HELP = {
     price:'أسعار كل طبيب ظاهرة في بطاقته: سعر الكشف والاستشارة والإعادة بالجنيه، وتظهر أيضاً عند اختيار نوع الزيارة أثناء الحجز.',
     notification:'تصلك إشعارات قبل دورك: عندما يبقى أمامك 3 أشخاص ثم شخصان ثم شخص واحد ثم عند حلول دورك، حتى لو كان التطبيق مغلقاً، مع اهتزاز الهاتف. اسمح بالإشعارات من إعدادات هاتفك.',
     guest:'يمكنك الدخول كزائر لتصفح الأطباء ومشاهدة كل شيء، لكن تأكيد الحجز يحتاج إلى حساب مريض حتى يصلك دورك وإشعاراتك.',
+    useApp:'من الرئيسية تتصفح الأطباء وتحجز موعدك، ومن القائمة السفلية تتابع إشعاراتك وسجل حجوزاتك وروشتتك الإلكترونية وأرقام الطوارئ وحسابك، ومن القائمة الجانبية تصل إلى المساعد الذكي واللغة والوضع الليلي والدعم الفني. اسألني عن أي خطوة وسأرشدك إليها.',
     doctorJoin:'إذا كنت طبيباً: أنشئ «حساب طبيب» واكتب تخصصك واسم العيادة وعنوانها وأيام العمل والمواعيد وأسعار الكشف والاستشارة والإعادة، وستظهر للمرضى في قائمة الأطباء.' },
   en: { book:'To book: choose a doctor on Home, tap “Book”, enter the patient full name, phone and an alternative phone, pick visit type and day, then confirm. You get a ticket with your turn number and code, plus reminders before your turn.',
     cancel:'To cancel: open Booking history, tap “Cancel booking”, add a reason if you like, and confirm. The doctor is notified immediately.',
@@ -1612,52 +1629,145 @@ const ASSISTANT_HELP = {
     price:'Each doctor prices are on his card: consultation, advice and follow-up in EGP, also shown when choosing the visit type while booking.',
     notification:'You get reminders before your turn: when 3, then 2, then 1 person is ahead, and when your turn comes, even if the app is closed, with vibration. Allow notifications in your phone settings.',
     guest:'You can continue as guest to browse doctors and see everything, but confirming a booking needs a patient account so your turn and notifications reach you.',
+    useApp:'On Home you browse doctors and book; the bottom menu holds notifications, booking history, e-prescriptions, emergency numbers and your account; the side menu holds the smart assistant, language, night mode and support. Ask me about any step.',
     doctorJoin:'If you are a doctor: create a doctor account with your specialty, clinic name and address, working days, times, and consultation/advice/follow-up prices, and you will appear in the doctors list.' }
 };
 function assistantLang(){ const l = window.HajzI18n ? window.HajzI18n.lang : 'ar'; return ASSISTANT_TEXT[l] ? l : 'ar'; }
-let assistantMsgs = [];
+
+/* محادثة محفوظة على الجهاز لكل حساب، حتى تبقى ثابتة عند الخروج والعودة */
+function assistantChatKey(){ return 'hajz-assistant-chat-' + ((state.user && state.user.uid) || 'guest'); }
+let assistantMsgs = null, assistantBusy = false;
+function loadAssistantMsgs(){
+  try { const raw = JSON.parse(localStorage.getItem(assistantChatKey()) || '[]'); if (Array.isArray(raw)) return raw; } catch (e) {}
+  return [];
+}
+function saveAssistantMsgs(){
+  try { localStorage.setItem(assistantChatKey(), JSON.stringify(assistantMsgs.slice(-100).map(m => { const c = Object.assign({}, m); delete c.html; return c; }))); } catch (e) {}
+}
+function fmtChatTime(ts){
+  if (!ts) return '';
+  const d = new Date(ts);
+  return d.toLocaleTimeString(assistantLang() === 'ar' ? 'ar-EG' : assistantLang(), { hour: 'numeric', minute: '2-digit' });
+}
+function doctorCardsHtml(results, T){
+  return results.map(r => {
+    const d = r.doctor;
+    return `<div class="card doctor-mini" data-doctor-details="${esc(d.uid)}" role="button" tabindex="0">
+      ${d.photo ? `<img class="avatar" src="${esc(d.photo)}" alt="">` : `<div class="avatar avatar-fallback">${ICONS.stethoscope}</div>`}
+      <div class="mini-body"><div class="mini-top"><span class="name">د. ${esc(d.name)}</span>
+      <span class="pill ${r.open ? 'open' : 'closed'}"><span class="online-dot ${r.open ? 'on' : 'off'}"></span>${r.open ? T.available : T.closed}</span></div>
+      <div class="muted mini-spec">${esc(d.specialty || '')}${d.clinic ? ' · ' + esc(d.clinic) : ''}${d.address ? ' · ' + esc(d.address) : ''}${r.distanceKm != null ? ' · ' + T.away + ' ' + r.distanceKm + ' ' + T.km : ''}${d.priceExam != null ? ' · ' + esc(L.fmtPrice(d.priceExam)) : ''}</div></div>
+      <button class="btn small mini-book" data-book="${esc(d.uid)}">${T.book}</button></div>`;
+  }).join('');
+}
 function renderAssistant(){
   const T = ASSISTANT_TEXT[assistantLang()];
-  if (!assistantMsgs.length) assistantMsgs = [{ from: 'them', text: T.hello }];
-  app.innerHTML = `<h2>المساعد الذكي</h2>
-    <div class="assistant-wrap"><div class="assistant-msgs" id="assistantMsgs"></div>
-    <div class="chips" id="assistantChips">
-      <button class="chip" data-chip="ابحث لي عن أقرب طبيب متاح اليوم">أقرب طبيب متاح اليوم</button>
-      <button class="chip" data-chip="ابحث لي عن طبيب أطفال">طبيب أطفال</button>
-      <button class="chip" data-chip="كيف أحجز؟">كيف أحجز؟</button>
-    </div>
-    <div class="assistant-input"><input id="assistantInput" placeholder="اكتب رسالتك هنا…">
-    <button class="btn" id="assistantSend">إرسال</button></div></div>`;
-  const draw = () => {
-    $('#assistantMsgs').innerHTML = assistantMsgs.map(m =>
-      `<div class="chat-bubble ${m.from}" ${m.from === 'me' ? 'data-no-i18n' : ''}>${m.html || esc(m.text)}</div>`).join('');
-    bindDoctorCards($('#assistantMsgs'));
-    window.scrollTo(0, document.body.scrollHeight);
+  if (!assistantMsgs) assistantMsgs = loadAssistantMsgs();
+  if (!assistantMsgs.length) { assistantMsgs = [{ from: 'them', text: T.hello, ts: Date.now() }]; saveAssistantMsgs(); }
+  app.innerHTML = `<div class="chat-screen">
+    <div class="chat-head"><h2>المساعد الذكي</h2>
+      <button class="btn ghost small chat-clear" id="assistantClear">${esc(T.clear)}</button></div>
+    <p class="chat-privacy muted small">${esc(T.privacy)}</p>
+    <div class="chat-msgs" id="assistantMsgs"></div>
+    <div class="chat-chips" id="assistantChips">${T.chips.map(c =>
+      `<button class="chip" data-chip="${esc(c)}" data-no-i18n>${esc(c)}</button>`).join('')}</div>
+    <div class="chat-inputbar">
+      <input id="assistantInput" placeholder="${esc(T.placeholder)}" autocomplete="off" enterkeyhint="send">
+      <button class="btn chat-send" id="assistantSend">${esc(T.send)}</button>
+    </div></div>`;
+  const box = $('#assistantMsgs');
+  const draw = typing => {
+    box.innerHTML = assistantMsgs.map(m => {
+      const cards = (m.cardUids && m.cardUids.length && state.doctors.length)
+        ? doctorCardsHtml(m.cardUids.map(uid => {
+            const d = state.doctors.find(x => x.uid === uid);
+            return d ? { doctor: d, open: d.isOpen !== false && L.isWorkingDay(d, new Date()), distanceKm: null } : null;
+          }).filter(Boolean), T) : (m.html || '');
+      return `<div class="chat-row-msg ${m.from}"><div class="chat-bubble ${m.from}" data-no-i18n>${esc(m.text || '')}${cards}
+        <div class="chat-time">${fmtChatTime(m.ts)}</div></div></div>`;
+    }).join('') + (typing ? `<div class="chat-row-msg them"><div class="chat-bubble them typing" data-no-i18n>${esc(T.typing)}<span class="typing-dots"><i></i><i></i><i></i></span></div></div>` : '');
+    bindDoctorCards(box);
+    box.scrollTop = box.scrollHeight;
   };
-  draw();
+  draw(false);
+  /* عند فتح الشاشة من جديد قد لا تكون بيانات الأطباء محمّلة بعد لبطاقات المحفوظة */
+  if (assistantMsgs.some(m => m.cardUids && m.cardUids.length) && !state.doctors.length)
+    fetchDoctors().then(() => { if (state.view === 'assistant') draw(false); }).catch(() => {});
+  /* ارتفاع الشاشة يتبع لوحة المفاتيح حتى لا يختفي شريط الإدخال */
+  const fit = () => {
+    const vv = window.visualViewport;
+    const screen = $('.chat-screen'); if (!screen) return;
+    const top = screen.getBoundingClientRect().top;
+    const nav = $('#bottomNav');
+    const navH = (nav && !nav.hidden && (!vv || vv.height > window.innerHeight - 120)) ? nav.offsetHeight : 0;
+    const h = (vv ? vv.height : window.innerHeight) - top - navH - 8;
+    screen.style.height = Math.max(320, h) + 'px';
+    box.scrollTop = box.scrollHeight;
+  };
+  fit();
+  if (window.visualViewport) {
+    const onResize = () => { if (state.view === 'assistant') fit(); else window.visualViewport.removeEventListener('resize', onResize); };
+    window.visualViewport.addEventListener('resize', onResize);
+  }
   const send = async text => {
-    const q = (text || $('#assistantInput').value).trim(); if (!q) return;
-    $('#assistantInput').value = '';
-    assistantMsgs.push({ from: 'me', text: q }); draw();
-    const reply = await assistantReply(q);
-    assistantMsgs.push(reply); draw();
+    const input = $('#assistantInput');
+    const q = (text || input.value).trim(); if (!q || assistantBusy) return;
+    input.value = ''; assistantBusy = true;
+    $('#assistantSend').disabled = true;
+    assistantMsgs.push({ from: 'me', text: q, ts: Date.now() }); saveAssistantMsgs(); draw(true);
+    let reply;
+    try { reply = await assistantReply(q); }
+    catch (e) { reply = { from: 'them', text: T.refusal }; }
+    reply.ts = Date.now();
+    assistantMsgs.push(reply); saveAssistantMsgs();
+    assistantBusy = false;
+    const btn = $('#assistantSend'); if (btn) btn.disabled = false;
+    if (state.view === 'assistant') draw(false);
   };
   $('#assistantSend').onclick = () => send();
   $('#assistantInput').addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
   app.querySelectorAll('[data-chip]').forEach(c => c.onclick = () => send(c.dataset.chip));
+  $('#assistantClear').onclick = () => {
+    assistantMsgs = [{ from: 'them', text: T.hello, ts: Date.now() }];
+    saveAssistantMsgs(); draw(false);
+  };
+}
+
+/* نموذج خارجي مجاني من دون مفتاح (Pollinations) — يُرسل نص المحادثة ودليل الأطباء العام فقط */
+async function fetchAiReply(q, doctors){
+  const lang = assistantLang();
+  const history = assistantMsgs.slice(-11, -1)
+    .filter(m => m.text).slice(-10)
+    .map(m => ({ role: m.from === 'me' ? 'user' : 'assistant', content: String(m.text).slice(0, 600) }));
+  const messages = [{ role: 'system', content: L.buildAssistantSystemPrompt(lang, doctors, new Date()) }]
+    .concat(history, [{ role: 'user', content: q }]);
+  for (const model of ['openai-fast', 'openai']) {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 22000);
+      const res = await fetch('https://text.pollinations.ai/openai', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model, messages }), signal: ctrl.signal
+      });
+      clearTimeout(timer);
+      if (!res.ok) continue;
+      const data = await res.json();
+      const text = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+      const clean = L.sanitizeAssistantReply(text);
+      if (clean) return clean;
+    } catch (e) { /* مهلة أو انقطاع: جرّب النموذج الثاني ثم البديل المحلي */ }
+  }
+  return null;
 }
 async function assistantReply(q){
   const lang = assistantLang(), T = ASSISTANT_TEXT[lang];
   const parsed = L.parseAssistantQuery(q);
+  /* الهوية والأسرار تُحسم محلياً ولا تصل إلى أي نموذج */
   if (parsed.intent === 'maker') return { from: 'them', text: T.maker };
-  if (parsed.intent === 'greeting') return { from: 'them', text: T.hello };
-  if (parsed.intent === 'help') {
-    const help = (ASSISTANT_HELP[lang] || ASSISTANT_HELP.ar)[parsed.topic] || ASSISTANT_HELP.ar[parsed.topic];
-    return { from: 'them', text: help };
-  }
+  if (parsed.intent === 'secret') return { from: 'them', text: T.refusal };
+  let doctors = state.doctors;
+  try { doctors = await fetchDoctors(); } catch (e) {}
   if (parsed.intent === 'search') {
-    let doctors = state.doctors;
-    try { doctors = await fetchDoctors(); } catch (e) {}
     const coords = await new Promise(res => {
       if (!navigator.geolocation) return res(null);
       navigator.geolocation.getCurrentPosition(
@@ -1665,17 +1775,28 @@ async function assistantReply(q){
         () => res(null), { timeout: 4000, maximumAge: 300000 });
     });
     const results = L.matchDoctors(doctors, parsed, coords, new Date()).slice(0, 5);
+    const ai = await fetchAiReply(q, doctors);
     if (!results.length) return { from: 'them', text: T.none };
-    const cards = results.map(r => {
-      const d = r.doctor;
-      return `<div class="card doctor-mini" data-doctor-details="${esc(d.uid)}" role="button" tabindex="0">
-        ${d.photo ? `<img class="avatar" src="${esc(d.photo)}" alt="">` : `<div class="avatar avatar-fallback">${ICONS.stethoscope}</div>`}
-        <div class="mini-body"><div class="mini-top"><span class="name">د. ${esc(d.name)}</span>
-        <span class="pill ${r.open ? 'open' : 'closed'}"><span class="online-dot ${r.open ? 'on' : 'off'}"></span>${r.open ? T.available : T.closed}</span></div>
-        <div class="muted mini-spec">${esc(d.specialty || '')}${d.clinic ? ' · ' + esc(d.clinic) : ''}${d.address ? ' · ' + esc(d.address) : ''}${r.distanceKm != null ? ' · ' + T.away + ' ' + r.distanceKm + ' ' + T.km : ''}${d.priceExam != null ? ' · ' + esc(L.fmtPrice(d.priceExam)) : ''}</div></div>
-        <button class="btn small mini-book" data-book="${esc(d.uid)}">${T.book}</button></div>`;
-    }).join('');
-    return { from: 'them', html: esc(T.found) + cards };
+    /* لا تُقبل مقدمة النموذج إن ذكرت طبيباً غير موجود في النتائج */
+    const namesOk = ai && results.some(r => ai.includes(r.doctor.name)) &&
+      ![...ai.matchAll(/د\.\s*([^\s،.]+)/g)].some(m => !results.some(r => r.doctor.name.includes(m[1])));
+    const intro = ai && ai.length <= 320 && namesOk ? ai : T.found;
+    return { from: 'them', text: intro, cardUids: results.map(r => r.doctor.uid),
+      html: doctorCardsHtml(results, T) };
+  }
+  if (parsed.intent === 'specialties') {
+    const specs = [...new Set(doctors.map(d => (d.specialty || '').trim()).filter(Boolean))];
+    /* قائمة التخصصات من بيانات التطبيق نفسها حتى لا تُخترع تخصصات غير موجودة */
+    const local = specs.length ? T.specialties + '\n' + specs.map(s => '• ' + s).join('\n') : T.specialtiesNone;
+    return { from: 'them', text: local };
+  }
+  const ai = await fetchAiReply(q, doctors);
+  if (ai) return { from: 'them', text: ai };
+  /* بديل محلي كامل عند تعذر النموذج الخارجي أو انقطاع الاتصال */
+  if (parsed.intent === 'greeting') return { from: 'them', text: T.hello };
+  if (parsed.intent === 'help') {
+    const help = (ASSISTANT_HELP[lang] || ASSISTANT_HELP.ar)[parsed.topic] || ASSISTANT_HELP.ar[parsed.topic];
+    if (help) return { from: 'them', text: help };
   }
   return { from: 'them', text: T.refusal };
 }

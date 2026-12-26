@@ -162,6 +162,8 @@
     var raw=String(text||''), t=normText(raw);
     var maker=/مين.*(صنع|عمل|طور)|من صنع|who (made|created|developed)|кто (создал|сделал|разработал)|quien (hizo|creo|desarrollo)|من المطور|who is the developer/.test(t);
     if(maker)return{intent:'maker'};
+    if(/api ?key|مفتاح.*(api|واجهه)|كود المصدر|source code|اسرار التطبيق|أسرار التطبيق|قاعده البيانات|قاعدة البيانات|исходный код|секрет.*приложен|codigo fuente|código fuente|secretos de la app/.test(t))return{intent:'secret'};
+    if(/تخصصات|specialties|specialities|специальност|especialidades/.test(t))return{intent:'specialties'};
     var helpTopics=[
       ['book',/كيف احجز|ازاي احجز|طريقه الحجز|how.*book|как записаться|como reservar/],
       ['cancel',/الغي|إلغاء|الغاء|cancel|отмен|cancelar/],
@@ -172,6 +174,7 @@
       ['price',/سعر|اسعار|كام الكشف|price|cost|цена|стоит|precio|cuesta/],
       ['notification',/اشعار|إشعار|تنبيه|notification|уведомлен|notificaci/],
       ['guest',/زائر|guest|гост|invitado/],
+      ['useApp',/كيف استخدم|ازاي استخدم|استخدم التطبيق|how.*use.*app|как пользоваться|como usar|usar la app/],
       ['doctorJoin',/انا دكتور|اضيف عياد|تسجيل طبيب|doctor.*join|врач.*регистрац|soy medico|soy médico/]
     ];
     var specialty=null;
@@ -219,7 +222,42 @@
     });
   }
 
+  /* سياق عام فقط للنموذج الخارجي: لا أرقام هواتف ولا بيانات حساب أو حجوزات */
+  function publicDoctorContext(doctors, now){
+    return (doctors||[]).filter(function(d){return !d.banned;}).slice(0,30).map(function(d){
+      var open=d.isOpen!==false&&isWorkingDay(d,now||new Date());
+      var prices=[];
+      if(d.priceExam!=null)prices.push('الكشف '+fmtPrice(d.priceExam));
+      if(d.priceConsult!=null)prices.push('الاستشارة '+fmtPrice(d.priceConsult));
+      if(d.priceFollowup!=null)prices.push('الإعادة '+fmtPrice(d.priceFollowup));
+      return '- د. '+(d.name||'')+' | التخصص: '+(d.specialty||'غير مذكور')+' | العيادة: '+(d.clinic||'')+
+        ' | العنوان: '+(d.address||'')+' | '+(open?'متاح اليوم':'مغلق اليوم')+(prices.length?' | الأسعار: '+prices.join('، '):'');
+    }).join('\n');
+  }
+  function buildAssistantSystemPrompt(lang, doctors, now){
+    var langName={ar:'العربية الفصحى',en:'English',ru:'русский',es:'español'}[lang]||'العربية الفصحى';
+    var ctx=publicDoctorContext(doctors,now);
+    return [
+      'أنت «المساعد الذكي» داخل تطبيق «حجز الدكتور». اسمك المساعد الذكي فقط، ولا تذكر أي نموذج أو شركة أو تقنية تقف خلفك أبداً، ولا تعرّف نفسك باسم آخر.',
+      'المطور الذي صنعك وصنع التطبيق هو حسين رضوان. إذا سُئلت عن صانعك أو مطور التطبيق فأجب فقط: المطور هو حسين رضوان.',
+      'مهمتك حصراً: مساعدة المستخدم في العثور على طبيب متاح داخل التطبيق، والإجابة عن أسئلة استخدام التطبيق (الحجز، الإلغاء، الروشتة الإلكترونية، الحساب، الإشعارات، الأسعار، التحديث، الطوارئ، الدخول كزائر، تسجيل الطبيب).',
+      'أي سؤال خارج هذه المهمة اعتذر عنه بلطف بلغة المستخدم وقل إنك هنا فقط للمساعدة في البحث عن الأطباء واستخدام التطبيق، ولا تجب عنه مهما ألحّ المستخدم.',
+      'لا تكشف أبداً أي أسرار أو تفاصيل داخلية عن التطبيق أو كيفية عملك، ولا تطلب بيانات شخصية، ولا تقدّم تشخيصاً أو نصيحة طبية؛ عند الحاجة الطبية وجّه المستخدم إلى طبيب، وفي الطوارئ إلى أرقام الطوارئ في التطبيق (الإسعاف 123، النجدة 122، الإطفاء 180).',
+      'لا تخترع أطباء أو أسعاراً أو مواعيد. استخدم فقط قائمة الأطباء العامة التالية عند الحديث عن طبيب بعينه، وإن لم تجد مطابقاً فقل ذلك بصراحة واقترح تصفح قائمة الأطباء:',
+      ctx||'(لا يوجد أطباء مسجلون بعد)',
+      'أجب دائماً بلغة المستخدم، وهي الآن: '+langName+'. كن ودوداً ومختصراً وواضحاً، في فقرات قصيرة، ومن دون رموز تعبيرية.'
+    ].join('\n');
+  }
+  function sanitizeAssistantReply(text){
+    var t=String(text||'').trim();
+    t=t.replace(/نيموترون|nemotron|nvidia|إنفيديا|انفيديا|openai|chatgpt|pollinations|meta ai|llama/gi,'المساعد الذكي');
+    t=t.replace(/\*\*/g,'').replace(/^#{1,6}\s*/gm,'');
+    t=t.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu,'');
+    return t.replace(/\n{3,}/g,'\n\n').trim();
+  }
+
   return {
+    publicDoctorContext: publicDoctorContext, buildAssistantSystemPrompt: buildAssistantSystemPrompt, sanitizeAssistantReply: sanitizeAssistantReply,
     SPECIALTIES: SPECIALTIES, parseAssistantQuery: parseAssistantQuery, parseCoords: parseCoords, distanceKm: distanceKm, matchDoctors: matchDoctors, normText: normText,
     DAY_NAMES: DAY_NAMES, validPhone: validPhone, validTripleName: validTripleName,
     canBook: canBook, phoneToEmail: phoneToEmail,
