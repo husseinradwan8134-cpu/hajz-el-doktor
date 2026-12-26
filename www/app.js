@@ -4,8 +4,8 @@ const FIREBASE_CONFIG = {"apiKey": "AIzaSyDStgvHJBTjh2vdNPNYytF414vws2CmAos", "a
 firebase.initializeApp(FIREBASE_CONFIG);
 const auth = firebase.auth();
 const db = firebase.firestore();
-const APP_VERSION = '1.0.6';
-const APP_VERSION_CODE = 7;
+const APP_VERSION = '1.0.7';
+const APP_VERSION_CODE = 8;
 const UPDATE_URL = 'https://husseinradwan8134-cpu.github.io/hajz-el-doktor/version.json';
 /* حفظ جلسة الدخول على الجهاز صراحةً حتى لا يخرج المستخدم عند إغلاق التطبيق */
 auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
@@ -255,6 +255,7 @@ function doctorCard(d) {
     ${d.priceExam != null ? `<p class="meta">${ICONS.ticket}<span>الكشف ${esc(L.fmtPrice(d.priceExam))} · الاستشارة ${esc(L.fmtPrice(d.priceConsult))} · الإعادة ${esc(L.fmtPrice(d.priceFollowup))}</span></p>` : ''}
     ${!open && d.closedReason ? `<p class="pill grey" style="margin-top:10px">${esc(d.closedReason)}</p>` : ''}
     ${d.preBookingNote ? `<p class="note-line small">${ICONS.info}<span>${esc(d.preBookingNote)}</span></p>` : ''}
+    <a class="btn ghost small tel" target="_blank" rel="noopener" href="${esc(d.locationLink && /^https?:\/\//.test(d.locationLink) ? d.locationLink : 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent((d.clinic || '') + ' ' + (d.address || '')))}">الاتجاهات إلى العيادة</a>
     <button class="btn" data-book="${esc(d.uid)}">احجز موعدك</button>
     <div class="row"><button class="btn ghost small" data-rate="${esc(d.uid)}"><span class="star-glyph">★</span> التقييمات</button>
     <button class="btn ghost small" data-report="${esc(d.uid)}" data-name="${esc(d.name)}">${ICONS.flag} إبلاغ</button></div>
@@ -296,12 +297,57 @@ async function fetchDoctors() {
 }
 
 /* ---------- patient ---------- */
+
+/* عدد المنتظرين أمام المريض مباشرة، وتنبيه عند بقاء 3 أمامه */
+function aheadFromCurrent(doctor, myTicket) {
+  const cur = doctor && doctor.currentTicketDate === L.dateKey(new Date()) ? (doctor.currentTicket || 0) : 0;
+  return Math.max(0, myTicket - cur - (cur ? 1 : 0));
+}
+function watchMyTurn() {
+  (state.turnUnsubs || []).forEach(u => u()); state.turnUnsubs = [];
+  const el = $('#liveTurn');
+  if (!el || !state.user || !state.profile || state.role === 'doctor') return;
+  const today = L.dateKey(new Date());
+  const un = db.collection('bookings').where('patientUid', '==', state.user.uid)
+    .where('date', '==', today).where('status', 'in', ['waiting', 'called'])
+    .onSnapshot(snap => {
+      const mine = snap.docs.map(d => Object.assign({ id: d.id }, d.data())).sort((x, y) => x.ticket - y.ticket)[0];
+      const box = $('#liveTurn'); if (!box) return;
+      if (!mine) { box.innerHTML = ''; return; }
+      const render = doctor => {
+        const ahead = mine.status === 'called' ? 0 : aheadFromCurrent(doctor, mine.ticket);
+        box.innerHTML = `<div class="card live-turn"><div class="name">حجزك اليوم لدى د. ${esc(mine.doctorName)} — رقم ${mine.ticket}</div>
+          <p>${mine.status === 'called' ? '<b>حان دورك الآن، تفضل بالحضور إلى العيادة.</b>' : 'أمامك <b>' + ahead + '</b> ' + (ahead === 1 ? 'مريض' : 'من المرضى') + '، ويُحدَّث العدد مباشرة.'}
+          ${mine.isFamily ? ' الحجز لـ' + esc(mine.patientName) + (mine.relation ? ' (' + esc(mine.relation) + ')' : '') + '.' : ''}</p></div>`;
+      };
+      render(null);
+      const un2 = db.collection('doctors').doc(mine.doctorUid).onSnapshot(ds => render(ds.exists ? ds.data() : null), () => {});
+      state.turnUnsubs.push(un2);
+    }, () => {});
+  state.turnUnsubs.push(un);
+}
+async function notifyNearTurn(doctorUid) {
+  try {
+    const today = L.dateKey(new Date());
+    const snap = await db.collection('bookings').where('doctorUid', '==', doctorUid)
+      .where('date', '==', today).where('status', '==', 'waiting').get();
+    const rows = snap.docs.map(d => Object.assign({ id: d.id, ref: d.ref }, d.data())).sort((x, y) => x.ticket - y.ticket);
+    for (let i = 0; i < rows.length && i <= 3; i++) {
+      const b = rows[i];
+      if (b.notified3) continue;
+      await b.ref.update({ notified3: true }).catch(() => {});
+      await notify(b.patientUid, 'اقترب دورك', 'أمامك ' + i + ' ' + (i === 1 ? 'مريض' : 'من المرضى') + ' لدى د. ' + b.doctorName + '، استعد للحضور إلى العيادة.', b.id);
+    }
+  } catch (e) {}
+}
 async function renderPatientHome(keepSearch) {
   if (!keepSearch) loading();
   let doctors = [];
   try { doctors = await fetchDoctors(); }
   catch (e) { app.innerHTML = `<h2>اختر الطبيب</h2><p class="error">${esc(errText(e))}</p>`; return; }
-  const list = L.searchDoctors(doctors, state.searchQ);
+  const specs = [...new Set(doctors.map(d => (d.specialty || '').trim()).filter(Boolean))];
+  const list = L.searchDoctors(doctors, state.searchQ)
+    .filter(d => !state.specialtyFilter || (d.specialty || '').trim() === state.specialtyFilter);
   app.innerHTML = `<h2>اختر الطبيب</h2>
     <div class="row">
       <button class="btn black small" id="patientSearchBtn">${ICONS.search} البحث عن طبيب</button>
@@ -312,8 +358,13 @@ async function renderPatientHome(keepSearch) {
     (state.role !== 'doctor' && !state.user ? `<button class="btn black" id="guestBtn">الدخول كزائر</button>
       <button class="btn ghost" id="loginBtn">تسجيل الدخول إلى حسابك</button>
       <button class="btn ghost" id="newAccountBtn2">إنشاء حساب جديد</button>` : '') +
+    (state.role !== 'doctor' && state.user && state.profile ? '<div id="liveTurn"></div>' : '') +
+    (specs.length ? '<div class="chips">' + [''].concat(specs).map(s =>
+      `<button class="chip ${state.specialtyFilter === s || (!s && !state.specialtyFilter) ? 'on' : ''}" data-spec="${esc(s)}">${s ? esc(s) : 'كل التخصصات'}</button>`).join('') + '</div>' : '') +
     (list.length ? '<div class="doctors-grid">' + list.map(doctorCardCompact).join('') + '</div>' : '<p class="muted">لا يوجد أطباء مسجلون بعد، أو لا توجد نتيجة للبحث.</p>');
   bindDoctorCards();
+  app.querySelectorAll('[data-spec]').forEach(c => c.onclick = () => { state.specialtyFilter = c.dataset.spec; renderPatientHome(true); });
+  watchMyTurn();
   $('#patientSearchBtn').onclick = openSearch;
   $('#codeLookupBtn').onclick = openCodeLookup;
   const g = $('#guestBtn'); if (g) g.onclick = guestLogin;
@@ -402,6 +453,7 @@ function doctorFieldsHtml(d) {
   return `<label>التخصص</label><input id="fSpecialty" value="${esc(d.specialty || '')}" placeholder="أمراض باطنية، طب أطفال، طب أسنان…">
   <label>اسم العيادة</label><input id="fClinic" value="${esc(d.clinic || '')}">
   <label>عنوان العيادة</label><input id="fAddress" value="${esc(d.address || '')}">
+  <label>رابط موقع العيادة على الخرائط (اختياري)</label><input id="fLocationLink" dir="ltr" value="${esc(d.locationLink || '')}" placeholder="https://maps.google.com/…">
   <label>أيام العمل (اتركها فارغة للأسبوع كله)</label>
   <div class="days" id="dayPicker">${L.DAY_NAMES.map((n, i) =>
     `<button type="button" data-day="${i}" class="${days.includes(i) ? 'on' : ''}">${n}</button>`).join('')}</div>
@@ -427,7 +479,7 @@ function readDoctorFields() {
   }
   return Object.assign(prices, {
     specialty: $('#fSpecialty').value.trim(), clinic: $('#fClinic').value.trim(),
-    address: $('#fAddress').value.trim(), workingDays: days,
+    address: $('#fAddress').value.trim(), locationLink: $('#fLocationLink').value.trim(), workingDays: days,
     openTime: $('#fOpen').value || '17:00', arrivalTime: $('#fArrival').value || '18:00',
     minutesPerPatient: Math.max(1, +$('#fMinutes').value || 15)
   });
@@ -461,6 +513,9 @@ async function openBooking(doctorUid) {
     ${d.preBookingNote ? `<p class="note-line small">${ICONS.info}<span>${esc(d.preBookingNote)}</span></p>` : ''}
     <label>اسم المريض ثلاثياً (إجباري)</label><input id="bName" placeholder="الاسم الأول واسم الأب واسم العائلة" value="${esc(state.profile ? state.profile.name : '')}">
     <label>رقم الهاتف المحمول</label><input id="bPhone" inputmode="numeric" maxlength="11" value="${esc(state.profile ? state.profile.phone : '')}">
+    <div class="toggle-row" style="margin-top:14px"><span class="toggle-label">الحجز لأحد أفراد الأسرة</span>
+      <input type="checkbox" id="bFamily" aria-label="الحجز لأحد أفراد الأسرة"></div>
+    <div id="bRelationWrap" hidden><label>صلة القرابة (اختياري)</label><input id="bRelation" placeholder="ابني، زوجتي، والدي…"></div>
     <label>رقم هاتف بديل</label><input id="bAltPhone" inputmode="numeric" maxlength="11" placeholder="رقم آخر للتواصل عند الحاجة">
     <label>نوع الزيارة</label><select id="bVisitType">${L.VISIT_TYPES.map(t => `<option value="${t.key}">${t.label}${L.visitPrice(d, t.key) != null ? ' — ' + esc(L.fmtPrice(L.visitPrice(d, t.key))) : ''}</option>`).join('')}</select>
     <p class="muted" id="bPriceLine"></p>
@@ -472,6 +527,8 @@ async function openBooking(doctorUid) {
   const updPrice = () => { const pr = L.visitPrice(d, $('#bVisitType').value);
     $('#bPriceLine').textContent = pr != null ? 'سعر ' + L.visitLabel($('#bVisitType').value) + ': ' + L.fmtPrice(pr) : ''; };
   $('#bVisitType').onchange = updPrice; updPrice();
+  $('#bFamily').onchange = e => { $('#bRelationWrap').hidden = !e.target.checked;
+    if (e.target.checked) $('#bName').value = ''; $('#bName').focus(); };
   $('#confirmBook').onclick = async () => {
     try {
       const name = $('#bName').value.trim(), phone = $('#bPhone').value.trim(),
@@ -479,12 +536,12 @@ async function openBooking(doctorUid) {
       if (!L.validTripleName(name)) throw new Error('اكتب اسم المريض ثلاثياً: الاسم الأول واسم الأب واسم العائلة.');
       if (!L.validPhone(phone)) throw new Error('يجب أن يكون رقم الهاتف المحمول 11 رقماً ويبدأ بـ01.');
       if (!L.validPhone(altPhone)) throw new Error('اكتب رقم هاتف بديل صحيحاً من 11 رقماً يبدأ بـ01.');
-      const booking = await createBooking(d, name, phone, date, altPhone, $('#bVisitType').value);
+      const booking = await createBooking(d, name, phone, date, altPhone, $('#bVisitType').value, $('#bFamily').checked, $('#bRelation').value.trim());
       showTicket(d, booking);
     } catch (e) { $('#bookErr').textContent = e.message && !e.code ? e.message : errText(e); }
   };
 }
-async function createBooking(d, name, phone, date, altPhone, visitType) {
+async function createBooking(d, name, phone, date, altPhone, visitType, isFamily, relation) {
   const counterRef = db.collection('counters').doc(d.uid + '_' + date);
   const bookingRef = db.collection('bookings').doc();
   const code = L.makeCode();
@@ -495,7 +552,7 @@ async function createBooking(d, name, phone, date, altPhone, visitType) {
     tx.set(bookingRef, {
       doctorUid: d.uid, doctorName: d.name, patientUid: state.user.uid,
       patientName: name, patientPhone: phone, patientAltPhone: altPhone || '', date, ticket: next, code,
-      visitType: visitType || 'exam', visitPrice: L.visitPrice(d, visitType || 'exam'),
+      visitType: visitType || 'exam', visitPrice: L.visitPrice(d, visitType || 'exam'), isFamily: !!isFamily, relation: relation || '',
       status: 'waiting', notified10: false, createdAt: nowTs()
     });
     return next;
@@ -541,10 +598,16 @@ async function renderHistory() {
   if (!snap) { app.innerHTML = '<h2>سجل الحجوزات</h2><p class="error">تعذر جلب الحجوزات الآن.</p>'; return; }
   const rows = snap.docs.map(d => Object.assign({ id: d.id }, d.data()))
     .sort((a, b) => (b.date + b.ticket).localeCompare(a.date + a.ticket));
+  let rxByBooking = {};
+  if (state.role !== 'doctor') {
+    const rxSnap = await db.collection('prescriptions').where('patientUid', '==', state.user.uid).get().catch(() => null);
+    if (rxSnap) rxSnap.docs.forEach(d => { const r = d.data(); (rxByBooking[r.bookingId] = rxByBooking[r.bookingId] || []).push(r); });
+  }
   const statusAr = { waiting: 'في الانتظار', called: 'دورك الآن', done: 'تم الكشف', noshow: 'لم يحضر', cancelled: 'أُلغي' };
   app.innerHTML = '<h2>سجل الحجوزات</h2>' + (rows.length ? rows.map(b => `<div class="card">
     <div class="name">${state.role === 'doctor' ? esc(b.patientName) : 'د. ' + esc(b.doctorName)} — رقم ${b.ticket}</div>
-    <p class="muted">${esc(b.date)} · ${esc(statusAr[b.status] || b.status)} · رمز ${esc(b.code)}</p>
+    <p class="muted">${esc(b.date)} · ${esc(statusAr[b.status] || b.status)} · رمز ${esc(b.code)}${b.visitType ? ' · ' + esc(L.visitLabel(b.visitType)) + (b.visitPrice != null ? ' ' + esc(L.fmtPrice(b.visitPrice)) : '') : ''}${b.isFamily ? ' · حجز عائلي لـ' + esc(b.patientName) + (b.relation ? ' (' + esc(b.relation) + ')' : '') : ''}</p>
+    ${(rxByBooking[b.id] || []).map(r => `<div class="card rx-card"><b>روشتة إلكترونية — د. ${esc(r.doctorName)}</b><p style="white-space:pre-wrap">${esc(r.text)}</p></div>`).join('')}
     ${state.role === 'doctor' ? `<p class="muted small">الهاتف: <span dir="ltr">${esc(b.patientPhone)}</span>${b.patientAltPhone ? ' · البديل: <span dir="ltr">' + esc(b.patientAltPhone) + '</span>' : ''}</p>` : ''}
     <button class="btn ghost small" data-copy-code="${esc(b.code)}">نسخ الكود</button>
     ${b.status === 'waiting' ? `<button class="btn ghost small" data-cancel="${b.id}">إلغاء الحجز</button>` : ''}
@@ -552,9 +615,19 @@ async function renderHistory() {
   `<div class="card"><h3>هل لديك رمز حجز؟</h3><label>اكتب الرمز</label><input id="codeInput" style="text-transform:uppercase">
    <button class="btn black small" id="codeBtn">عرض الحجز</button><div id="codeResult"></div></div>`;
   bindCopyButtons(app);
-  app.querySelectorAll('[data-cancel]').forEach(btn => btn.onclick = async () => {
-    await db.collection('bookings').doc(btn.dataset.cancel).update({ status: 'cancelled' });
-    toast('أُلغي الحجز'); renderHistory();
+  app.querySelectorAll('[data-cancel]').forEach(btn => btn.onclick = () => {
+    const b = rows.find(x => x.id === btn.dataset.cancel);
+    modal(`<h2>إلغاء الحجز</h2>
+      <p class="muted">سيُلغى حجزك لدى د. ${esc(b ? b.doctorName : '')} ويتحرر موعدك لغيرك، وسيصل إشعار إلى الطبيب فوراً.</p>
+      <label>سبب الإلغاء (اختياري)</label><input id="cancelReason" placeholder="ظرف طارئ، سأحجز في يوم آخر…">
+      <button class="btn" id="cancelConfirm">تأكيد الإلغاء</button>
+      <button class="btn ghost" onclick="closeModal()">تراجع</button>`);
+    $('#cancelConfirm').onclick = async () => {
+      const reason = $('#cancelReason').value.trim();
+      await db.collection('bookings').doc(btn.dataset.cancel).update({ status: 'cancelled', cancelReason: reason });
+      if (b) await notify(b.doctorUid, 'أُلغي حجز', 'ألغى ' + b.patientName + ' حجزه رقم ' + b.ticket + ' بتاريخ ' + b.date + (reason ? '، والسبب: ' + reason : '') + '.', b.id);
+      closeModal(); toast('أُلغي الحجز ووصل إشعار إلى الطبيب'); renderHistory();
+    };
   });
   $('#codeBtn').onclick = async () => {
     const code = $('#codeInput').value.trim().toUpperCase();
@@ -618,16 +691,19 @@ async function renderDoctorHome(keepSearch) {
     <button class="btn" id="callNext" ${waiting.length ? '' : 'disabled'}>ابدأ واستدعِ التالي</button>
     <h3>المنتظرون بالترتيب (${waiting.length})</h3>
     ${shown.length ? shown.map(b => `<div class="card flex"><div style="flex:1">
-      <div class="name">${b.ticket}. ${esc(b.patientName)}</div>
+      <div class="name">${b.ticket}. ${esc(b.patientName)}${b.isFamily ? ' <span class="pill grey">حجز عائلي' + (b.relation ? ' · ' + esc(b.relation) : '') + '</span>' : ''}</div>
       <div class="muted"><span dir="ltr">${esc(b.patientPhone)}</span>${b.patientAltPhone ? ' · بديل <span dir="ltr">' + esc(b.patientAltPhone) + '</span>' : ''} · ${esc({ waiting: 'في الانتظار', called: 'دوره الآن', done: 'تم الكشف', noshow: 'لم يحضر', cancelled: 'أُلغي' }[b.status] || b.status)} · نحو ${esc(L.fmtTime(L.approxMinutes(d, b.ticket)))}${b.visitType ? ' · ' + esc(L.visitLabel(b.visitType)) + (b.visitPrice != null ? ' ' + esc(L.fmtPrice(b.visitPrice)) : '') : ''}</div></div>
       ${b.status === 'waiting' || b.status === 'called' ? `<div class="patient-actions">
         <button class="btn small" data-summon="${b.id}">${ICONS.bell} استدعاء${b.summonCount ? ' (' + b.summonCount + ')' : ''}</button>
         <button class="btn small black" data-done="${b.id}">انتهى</button>
-        <button class="btn ghost small" data-noshow="${b.id}">لم يحضر</button></div>` : ''}
+        <button class="btn ghost small" data-noshow="${b.id}">لم يحضر</button>
+        <button class="btn ghost small" data-rx="${b.id}">روشتة إلكترونية</button></div>` : `<div class="patient-actions"><button class="btn ghost small" data-rx="${b.id}">روشتة إلكترونية</button></div>`}
     </div>`).join('') : '<p class="muted">لا يوجد أحد في الانتظار.</p>'}`;
   $('#callNext').onclick = async () => {
     const next = waiting[0]; if (!next) return;
     await db.collection('bookings').doc(next.id).update({ status: 'called' });
+    await db.collection('doctors').doc(d.uid).update({ currentTicket: next.ticket, currentTicketDate: today }).catch(() => {});
+    notifyNearTurn(d.uid);
     await notify(next.patientUid, 'دورك الآن', 'يستدعيك د. ' + d.name + '، ورقمك ' + next.ticket, next.id);
     toast('تم استدعاء الرقم ' + next.ticket); renderDoctorHome();
   };
@@ -640,8 +716,15 @@ async function renderDoctorHome(keepSearch) {
     toast('أُرسل الاستدعاء إلى ' + b.patientName + ' (' + count + ')');
     renderDoctorHome(true);
   });
-  app.querySelectorAll('[data-done]').forEach(b => b.onclick = async () => { await db.collection('bookings').doc(b.dataset.done).update({ status: 'done' }); renderDoctorHome(); });
-  app.querySelectorAll('[data-noshow]').forEach(b => b.onclick = async () => { await db.collection('bookings').doc(b.dataset.noshow).update({ status: 'noshow' }); renderDoctorHome(); });
+  const finishOne = async (id, status) => {
+    const b = todays.find(x => x.id === id);
+    await db.collection('bookings').doc(id).update({ status });
+    if (b) await db.collection('doctors').doc(d.uid).update({ currentTicket: b.ticket, currentTicketDate: today }).catch(() => {});
+    notifyNearTurn(d.uid); renderDoctorHome();
+  };
+  app.querySelectorAll('[data-done]').forEach(b => b.onclick = () => finishOne(b.dataset.done, 'done'));
+  app.querySelectorAll('[data-noshow]').forEach(b => b.onclick = () => finishOne(b.dataset.noshow, 'noshow'));
+  app.querySelectorAll('[data-rx]').forEach(b => b.onclick = () => openPrescription(todays.find(x => x.id === b.dataset.rx)));
   const cc = $('#completeClinic'); if (cc) cc.onclick = () => renderDoctorSettings(d);
   $('#sendNotifBtn').onclick = () => sendAnnouncement(d, todays, '');
   $('#announceBtn').onclick = () => sendAnnouncement(d, todays, 'الطبيب ' + d.name + ' سيكون متاحاً اليوم');
@@ -652,6 +735,30 @@ async function renderDoctorHome(keepSearch) {
   $('#doctorSearchBtn').onclick = openSearch;
   $('#clearDayBtn').onclick = () => clearDay(d);
   $('#browseDoctorsBtn').onclick = () => { state.view = 'doctors'; state.searchQ = ''; $('#searchInput').value = ''; render(); };
+}
+
+/* الروشتة الإلكترونية: الطبيب يكتبها وتصل إلى المريض في سجل حجوزاته */
+function openPrescription(b) {
+  if (!b) return;
+  modal(`<h2>روشتة إلكترونية</h2>
+    <p class="muted">المريض: ${esc(b.patientName)} · رقم ${b.ticket} · ${esc(b.date)}</p>
+    <label>نص الروشتة</label><textarea id="rxText" placeholder="اكتب الأدوية والجرعات والتعليمات…"></textarea>
+    <button class="btn" id="rxSave">إرسال الروشتة إلى المريض</button>
+    <button class="btn ghost" onclick="closeModal()">إلغاء</button>
+    <p class="error" id="rxErr"></p>`);
+  $('#rxSave').onclick = async () => {
+    try {
+      const text = $('#rxText').value.trim();
+      if (!text) throw new Error('اكتب نص الروشتة أولاً.');
+      await db.collection('prescriptions').add({
+        bookingId: b.id, patientUid: b.patientUid, doctorUid: state.user.uid,
+        doctorName: state.profile ? state.profile.name : b.doctorName,
+        patientName: b.patientName, text, createdAt: nowTs()
+      });
+      await notify(b.patientUid, 'روشتة إلكترونية جديدة', 'أرسل إليك د. ' + b.doctorName + ' روشتة إلكترونية، تجدها في سجل حجوزاتك.', b.id);
+      closeModal(); toast('أُرسلت الروشتة إلى المريض');
+    } catch (e) { $('#rxErr').textContent = e.message && !e.code ? e.message : errText(e); }
+  };
 }
 async function notify(toUid, title, body, bookingId) {
   if (!toUid || toUid.startsWith('guest:') || toUid.startsWith('walkin:')) return;
@@ -834,7 +941,13 @@ async function checkTurnReminders() {
     const snap = await db.collection('bookings').where('patientUid', '==', state.user.uid)
       .where('date', '==', today).where('status', '==', 'waiting').get();
     for (const doc of snap.docs) {
-      const b = doc.data(); if (b.notified10) continue;
+      const b = doc.data();
+      const dSnap0 = await db.collection('doctors').doc(b.doctorUid).get().catch(() => null);
+      if (!b.notified3 && dSnap0 && dSnap0.exists && aheadFromCurrent(dSnap0.data(), b.ticket) <= 3) {
+        await doc.ref.update({ notified3: true }).catch(() => {});
+        await notify(state.user.uid, 'اقترب دورك', 'أمامك عدد قليل من المرضى لدى د. ' + b.doctorName + '، استعد للحضور إلى العيادة.', doc.id);
+      }
+      if (b.notified10) continue;
       const dSnap = await db.collection('doctors').doc(b.doctorUid).get();
       if (!dSnap.exists) continue;
       const mins = L.minutesUntilTurn(dSnap.data(), b.ticket, b.date, new Date());

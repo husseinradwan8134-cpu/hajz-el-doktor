@@ -116,5 +116,14 @@ service cloud.firestore {
                     && request.resource.data.stars >= 1 && request.resource.data.stars <= 5;
       allow read, update, delete: if isAdmin();
     }
+    // Electronic prescriptions: doctor writes, patient + doctor + admin read.
+    match /prescriptions/{id} {
+      allow create: if notBanned() && request.resource.data.doctorUid == request.auth.uid;
+      allow read: if signedIn() && (resource.data.patientUid == request.auth.uid
+                    || resource.data.doctorUid == request.auth.uid || isAdmin());
+      allow update, delete: if isAdmin()
+                    || (signedIn() && resource.data.doctorUid == request.auth.uid);
+    }
+
   }
 }
