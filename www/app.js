@@ -21,6 +21,14 @@ const ICONS = {
   clock: svgIcon('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
   info: svgIcon('<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/>'),
   flag: svgIcon('<path d="M5.5 21.5v-17"/><path d="M5.5 4.8c3.8-1.9 6.7 1.9 12 0v7.6c-5.3 1.9-8.2-1.9-12 0"/>'),
+  bell: svgIcon('<path d="M18 16.5H6c1.2-1.6 2-3.4 2-6a4 4 0 0 1 8 0c0 2.6.8 4.4 2 6z"/><path d="M10 19.5a2.2 2.2 0 0 0 4 0"/>'),
+  plus: svgIcon('<circle cx="12" cy="12" r="8.5"/><path d="M12 8v8M8 12h8"/>'),
+  edit: svgIcon('<path d="M4 20h4.5L19.5 9a2.1 2.1 0 0 0-3-3L5.5 16.5z"/><path d="m14.5 7 3 3"/>'),
+  note: svgIcon('<path d="M6 3.5h9L19 7.5v13H6z"/><path d="M14.5 3.5v4.5H19M9 12h6M9 16h6"/>'),
+  lock: svgIcon('<rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>'),
+  trash: svgIcon('<path d="M4.5 6.5h15M9.5 6V4h5v2M6.5 6.5l1 13h9l1-13M10 10.5v6M14 10.5v6"/>'),
+  search: svgIcon('<circle cx="11" cy="11" r="7"/><path d="M20.5 20.5 16.7 16.7"/>'),
+  ticket: svgIcon('<path d="M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2.5a2.5 2.5 0 0 0 0 5V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2.5a2.5 2.5 0 0 0 0-5z"/><path d="M14 6v2M14 11v2M14 16v2"/>'),
   megaphone: svgIcon('<path d="M4 10.5v3.5h3L18 19V5L7 10.5H4z"/><path d="M7 14v4.5a1.8 1.8 0 0 0 3.6 0V15.4"/><path d="M20.5 9a4.5 4.5 0 0 1 0 6"/>')
 };
 
@@ -72,6 +80,11 @@ $('#searchBtn').addEventListener('click', () => {
   $('#searchInput').placeholder = state.role === 'doctor' ? 'ابحث باسم المريض أو رقم هاتفه' : 'ابحث باسم الطبيب أو رقم هاتفه أو تخصصه أو عيادته';
   if (!bar.hidden) $('#searchInput').focus();
 });
+function openSearch() {
+  const bar = $('#searchBar'); bar.hidden = false;
+  $('#searchInput').placeholder = state.role === 'doctor' ? 'ابحث باسم المريض أو رقم هاتفه' : 'ابحث باسم الطبيب أو رقم هاتفه أو تخصصه أو عيادته';
+  $('#searchInput').focus();
+}
 $('#searchClose').addEventListener('click', () => { $('#searchBar').hidden = true; state.searchQ = ''; render(); });
 $('#searchInput').addEventListener('input', e => { state.searchQ = e.target.value; render(true); });
 
@@ -158,12 +171,18 @@ async function renderPatientHome(keepSearch) {
   try { doctors = await fetchDoctors(); }
   catch (e) { app.innerHTML = `<h2>اختر الطبيب</h2><p class="error">${esc(errText(e))}</p>`; return; }
   const list = L.searchDoctors(doctors, state.searchQ);
-  app.innerHTML = `<h2>اختر الطبيب</h2>` +
+  app.innerHTML = `<h2>اختر الطبيب</h2>
+    <div class="row">
+      <button class="btn black small" id="patientSearchBtn">${ICONS.search} البحث عن طبيب</button>
+      <button class="btn ghost small" id="codeLookupBtn">${ICONS.ticket} الاستعلام برمز الحجز</button>
+    </div>` +
     (state.user && state.user.isAnonymous ? `<div class="card">أنت مسجل الدخول كزائر. <button class="btn small black" id="convertGuest">اجعل حسابي رسمياً</button></div>` : '') +
     (!state.user ? `<button class="btn black" id="guestBtn">الدخول كزائر</button>
       <button class="btn ghost" id="loginBtn">لديّ حساب / حساب جديد</button>` : '') +
     (list.length ? list.map(doctorCard).join('') : '<p class="muted">لا يوجد أطباء مسجلون بعد، أو لا توجد نتيجة للبحث.</p>');
   bindDoctorCards();
+  $('#patientSearchBtn').onclick = openSearch;
+  $('#codeLookupBtn').onclick = openCodeLookup;
   const g = $('#guestBtn'); if (g) g.onclick = guestLogin;
   const lb = $('#loginBtn'); if (lb) lb.onclick = () => renderAuth('patient');
   const cg = $('#convertGuest'); if (cg) cg.onclick = () => renderAuth('patient', true);
@@ -309,6 +328,23 @@ async function showTicket(d, b) {
     <p class="muted small">سنرسل إليك تنبيهاً قبل دورك بنحو 10 دقائق.</p></div>
     <button class="btn" onclick="closeModal();nav('history')">حسناً</button>`);
 }
+function openCodeLookup() {
+  if (!state.user) { toast('سجّل الدخول أولاً، ولو كزائر.'); return renderAuth('patient'); }
+  const statusAr = { waiting: 'في الانتظار', called: 'دورك الآن', done: 'تم الكشف', noshow: 'لم يحضر', cancelled: 'أُلغي' };
+  modal(`<h2>الاستعلام برمز الحجز</h2>
+    <label>اكتب رمز الحجز</label><input id="lookupCode" style="text-transform:uppercase">
+    <button class="btn" id="lookupBtn">عرض الحجز</button>
+    <button class="btn ghost" onclick="closeModal()">إلغاء</button>
+    <div id="lookupResult"></div>`);
+  $('#lookupBtn').onclick = async () => {
+    const code = $('#lookupCode').value.trim().toUpperCase();
+    if (!code) return toast('اكتب رمز الحجز.');
+    const q = await db.collection('bookings').where('code', '==', code).limit(1).get().catch(() => null);
+    $('#lookupResult').innerHTML = q && !q.empty
+      ? (() => { const b = q.docs[0].data(); return `<div class="ticket"><div class="ticket-title">د. ${esc(b.doctorName)}</div><div class="num">${b.ticket}</div><p>${esc(b.date)} · ${esc(statusAr[b.status] || b.status)}</p><p>رمز الحجز</p><div class="code">${esc(b.code)}</div></div>`; })()
+      : '<p class="error">هذا الرمز غير موجود أو لا يخصك.</p>';
+  };
+}
 async function renderHistory() {
   if (!state.user) { app.innerHTML = '<h2>سجل الحجوزات</h2><p class="muted">سجّل الدخول أولاً لعرض حجوزاتك.</p>'; return; }
   loading();
@@ -347,7 +383,15 @@ async function renderDoctorHome(keepSearch) {
   if (!state.user || !state.profile || state.profile.role !== 'doctor') return renderAuth('doctor');
   if (!keepSearch) loading();
   const d = await myDoctorDoc().catch(() => null);
-  if (!d) { app.innerHTML = '<h2>لوحة تحكم الطبيب</h2><p class="muted">أكمل بيانات عيادتك من صفحة حسابي.</p>'; return; }
+  if (!d) {
+    app.innerHTML = `<h2>لوحة تحكم الطبيب</h2>
+      <div class="card"><div class="name">بيانات عيادتك غير مكتملة</div>
+      <p class="muted">أكمل اسم العيادة والتخصص والعنوان وأيام العمل ومواعيد الفتح والوصول حتى تظهر للمرضى ويستطيعوا الحجز لديك.</p>
+      <button class="btn" id="completeClinic">أكمل بيانات عيادتك</button></div>`;
+    $('#completeClinic').onclick = () => renderDoctorSettings(doctorStub());
+    return;
+  }
+  const incomplete = !d.specialty || !d.clinic || !d.address || !d.openTime || !d.arrivalTime || !d.minutesPerPatient;
   const today = L.dateKey(new Date());
   const snap = await db.collection('bookings').where('doctorUid', '==', d.uid).get().catch(() => null);
   const all = snap ? snap.docs.map(x => Object.assign({ id: x.id }, x.data())) : [];
@@ -356,6 +400,20 @@ async function renderDoctorHome(keepSearch) {
   const upcoming = all.filter(b => b.date > today && b.status === 'waiting').sort((a, b) => a.date.localeCompare(b.date));
   const shown = L.searchPatients(todays, state.searchQ);
   app.innerHTML = `<h2>لوحة تحكم الطبيب — د. ${esc(d.name)}</h2>
+    ${incomplete ? `<div class="card"><div class="name">بيانات عيادتك غير مكتملة</div>
+      <p class="muted">أكمل التخصص واسم العيادة والعنوان والمواعيد حتى تظهر للمرضى بصورة صحيحة.</p>
+      <button class="btn" id="completeClinic">أكمل بيانات عيادتك</button></div>` : ''}
+    <h3>إجراءات سريعة</h3>
+    <div class="actions-grid">
+      <button class="action-btn primary" id="sendNotifBtn">${ICONS.bell}<span>إرسال إشعار إلى الحاجزين</span></button>
+      <button class="action-btn" id="announceBtn">${ICONS.megaphone}<span>أنا متاح اليوم</span></button>
+      <button class="action-btn" id="walkinBtn">${ICONS.plus}<span>إضافة حجز من العيادة</span></button>
+      <button class="action-btn" id="editSchedule">${ICONS.edit}<span>تعديل مواعيد العيادة</span></button>
+      <button class="action-btn" id="preNoteBtn">${ICONS.note}<span>ملاحظة قبل الحجز</span></button>
+      <button class="action-btn" id="toggleOpen">${ICONS.lock}<span>${d.isOpen === false ? 'فتح الحجز' : 'إغلاق الحجز'}</span></button>
+      <button class="action-btn" id="doctorSearchBtn">${ICONS.search}<span>البحث عن مريض</span></button>
+      <button class="action-btn danger" id="clearDayBtn">${ICONS.trash}<span>مسح حجوزات اليوم</span></button>
+    </div>
     ${upcoming.length ? `<div class="card meta-card">${ICONS.calendar}<span>لديك حجوزات قادمة: ${upcoming.length}، أولها بتاريخ ${esc(upcoming[0].date)} باسم ${esc(upcoming[0].patientName)}</span></div>` : ''}
     <div class="stats">
       <div class="card"><b>${todays.filter(b => b.status !== 'cancelled').length}</b>حجوزات اليوم</div>
@@ -366,14 +424,6 @@ async function renderDoctorHome(keepSearch) {
       <div class="card"><b>${(todays.find(b => b.status === 'called') || {}).ticket || '—'}</b>الدور الحالي</div>
     </div>
     <button class="btn" id="callNext" ${waiting.length ? '' : 'disabled'}>ابدأ واستدعِ التالي</button>
-    <div class="row">
-      <button class="btn black small" id="announceBtn">${ICONS.megaphone} أنا متاح اليوم</button>
-      <button class="btn ghost small" id="editSchedule">تعديل المواعيد</button>
-    </div>
-    <div class="row">
-      <button class="btn ghost small" id="walkinBtn">إضافة حجز من العيادة</button>
-      <button class="btn ghost small" id="toggleOpen">${d.isOpen === false ? 'فتح الحجز' : 'إغلاق الحجز'}</button>
-    </div>
     <h3>المنتظرون بالترتيب (${waiting.length})</h3>
     ${shown.length ? shown.map(b => `<div class="card flex"><div style="flex:1">
       <div class="name">${b.ticket}. ${esc(b.patientName)}</div>
@@ -390,13 +440,18 @@ async function renderDoctorHome(keepSearch) {
   };
   app.querySelectorAll('[data-done]').forEach(b => b.onclick = async () => { await db.collection('bookings').doc(b.dataset.done).update({ status: 'done' }); renderDoctorHome(); });
   app.querySelectorAll('[data-noshow]').forEach(b => b.onclick = async () => { await db.collection('bookings').doc(b.dataset.noshow).update({ status: 'noshow' }); renderDoctorHome(); });
+  const cc = $('#completeClinic'); if (cc) cc.onclick = () => renderDoctorSettings(d);
+  $('#sendNotifBtn').onclick = () => sendAnnouncement(d, todays, '');
   $('#announceBtn').onclick = () => sendAnnouncement(d, todays, 'الطبيب ' + d.name + ' سيكون متاحاً اليوم');
   $('#editSchedule').onclick = () => renderDoctorSettings(d);
+  $('#preNoteBtn').onclick = () => editPreBookingNote(d);
   $('#walkinBtn').onclick = () => walkin(d, today);
   $('#toggleOpen').onclick = () => toggleOpen(d);
+  $('#doctorSearchBtn').onclick = openSearch;
+  $('#clearDayBtn').onclick = () => clearDay(d);
 }
 async function notify(toUid, title, body, bookingId) {
-  if (!toUid || toUid.startsWith('guest:')) return;
+  if (!toUid || toUid.startsWith('guest:') || toUid.startsWith('walkin:')) return;
   await db.collection('notifications').add({ toUid, title, body, bookingId: bookingId || '', read: false, createdAt: nowTs() }).catch(() => {});
 }
 function sendAnnouncement(d, todays, preset) {
@@ -410,7 +465,9 @@ function sendAnnouncement(d, todays, preset) {
     const t = $('#annTime').value;
     if (t) text += ' — سأكون موجوداً في الساعة ' + L.fmtTime(L.parseTime(t));
     if (!text) return toast('اكتب نص الإشعار.');
-    const targets = [...new Set(todays.filter(b => b.status === 'waiting' || b.status === 'called').map(b => b.patientUid))];
+    const targets = [...new Set(todays.filter(b => b.status === 'waiting' || b.status === 'called')
+      .map(b => b.patientUid).filter(uid => uid && !uid.startsWith('walkin:')))];
+    if (!targets.length) { closeModal(); return toast('لا يوجد حاجزون اليوم لتصلهم الإشعارات.'); }
     await Promise.all(targets.map(uid => notify(uid, 'إشعار من د. ' + d.name, text)));
     closeModal(); toast('تم إرسال الإشعار إلى ' + targets.length + ' من المرضى');
   };
@@ -448,6 +505,27 @@ function toggleOpen(d) {
   $('#closeSave').onclick = async () => {
     await db.collection('doctors').doc(d.uid).update({ isOpen: false, closedReason: $('#closeReason').value.trim() });
     closeModal(); toast('أُغلق الحجز'); renderDoctorHome();
+  };
+}
+function doctorStub() {
+  const p = state.profile || {};
+  return { uid: state.user.uid, name: p.name || '', phone: p.phone || '', specialty: '', clinic: '',
+    address: '', workingDays: [], openTime: '17:00', arrivalTime: '18:00', minutesPerPatient: 15, preBookingNote: '' };
+}
+function editPreBookingNote(d) {
+  modal(`<h2>ملاحظة قبل الحجز</h2>
+    <p class="muted small">تظهر هذه الملاحظة للمرضى في بطاقة الطبيب وقبل تأكيد الحجز.</p>
+    <label>نص الملاحظة</label><textarea id="preNoteText" placeholder="مثال: أحضر التحاليل معك">${esc(d.preBookingNote || '')}</textarea>
+    <button class="btn" id="preNoteSave">حفظ الملاحظة</button>
+    <button class="btn ghost" id="preNoteRemove">حذف الملاحظة</button>
+    <button class="btn ghost" onclick="closeModal()">إلغاء</button>`);
+  $('#preNoteSave').onclick = async () => {
+    await db.collection('doctors').doc(d.uid).set({ preBookingNote: $('#preNoteText').value.trim() }, { merge: true });
+    closeModal(); toast('حُفظت ملاحظة قبل الحجز'); renderDoctorHome();
+  };
+  $('#preNoteRemove').onclick = async () => {
+    await db.collection('doctors').doc(d.uid).set({ preBookingNote: '' }, { merge: true });
+    closeModal(); toast('حُذفت ملاحظة قبل الحجز'); renderDoctorHome();
   };
 }
 function renderDoctorSettings(d) {
@@ -651,7 +729,7 @@ async function renderAccount() {
       ${state.user.isAnonymous ? '<button class="btn black small" id="convert2">اجعل حسابي رسمياً</button>' : ''}
       ${p ? '<label>صورتك الشخصية</label><input type="file" id="photoInput" accept="image/*">' : ''}
     </div>
-    ${state.role === 'doctor' && p ? '<button class="btn ghost" id="clinicSettings">إعدادات العيادة والجدول</button>' : ''}
+    ${state.role === 'doctor' && p ? '<button class="btn ghost" id="clinicSettings">تعديل مواعيد العيادة وإعداداتها</button>' : ''}
     <h3>الإعدادات</h3>
     <div class="card"><b>كل الحسابات على هذا الجهاز (${accounts.length})</b>
       ${accounts.map(a => `<p>${esc(a.name)} — ${esc(a.phone)} — ${a.role === 'doctor' ? 'طبيب' : 'مريض'}</p>`).join('') || '<p class="muted">لا توجد حسابات محفوظة.</p>'}
@@ -668,7 +746,7 @@ async function renderAccount() {
     if (state.role === 'doctor') await db.collection('doctors').doc(state.user.uid).update({ photo: data }).catch(() => {});
     await loadProfile(); toast('حُفظت صورتك'); renderAccount();
   };
-  const cs = $('#clinicSettings'); if (cs) cs.onclick = async () => renderDoctorSettings(await myDoctorDoc());
+  const cs = $('#clinicSettings'); if (cs) cs.onclick = async () => renderDoctorSettings((await myDoctorDoc()) || doctorStub());
   $('#switchRole').onclick = () => { localStorage.removeItem('hajz-role'); state.role = ''; renderRoleChoice(); };
   $('#logoutBtn').onclick = async () => { await auth.signOut(); toast('تم تسجيل الخروج'); };
   if (state.isAdmin) renderAdmin();
