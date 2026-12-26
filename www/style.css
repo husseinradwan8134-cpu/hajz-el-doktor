@@ -291,3 +291,8 @@ main{width:100%}
   .brand-logo,.heart-ecg{animation:none}
   .heart-ecg{stroke-dasharray:none}
 }
+
+.switch-row{display:flex;align-items:center;gap:12px;margin:9px 0;padding:12px 14px}
+.switch-row .avatar{width:50px;height:50px}
+.switch-body{flex:1;min-width:0;display:flex;flex-direction:column;text-align:start}
+.switch-body .name{font-size:17px}

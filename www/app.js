@@ -204,7 +204,7 @@ async function loadProfile() {
   state.isAdmin = !!(a && a.exists);
   if (state.profile) {
     state.role = state.profile.role; localStorage.setItem('hajz-role', state.role);
-    rememberAccount({ uid: state.user.uid, name: state.profile.name, phone: state.profile.phone, role: state.profile.role });
+    rememberAccount({ uid: state.user.uid, name: state.profile.name, phone: state.profile.phone, role: state.profile.role, photo: state.profile.photo || '' });
   }
 }
 function banned() { return state.profile && state.profile.banned === true; }
@@ -252,6 +252,7 @@ function doctorCard(d) {
     <p class="meta">${ICONS.building}<span>${esc(d.clinic || '')}${d.address ? ' — ' + esc(d.address) : ''}</span></p>
     <p class="meta">${ICONS.calendar}<span>${esc(days)}</span></p>
     <p class="meta">${ICONS.clock}<span>تفتح العيادة في ${esc(L.fmtTime(L.parseTime(d.openTime) ?? 0))}، ويصل الطبيب في ${esc(L.fmtTime(L.parseTime(d.arrivalTime) ?? 0))}</span></p>
+    ${d.priceExam != null ? `<p class="meta">${ICONS.ticket}<span>الكشف ${esc(L.fmtPrice(d.priceExam))} · الاستشارة ${esc(L.fmtPrice(d.priceConsult))} · الإعادة ${esc(L.fmtPrice(d.priceFollowup))}</span></p>` : ''}
     ${!open && d.closedReason ? `<p class="pill grey" style="margin-top:10px">${esc(d.closedReason)}</p>` : ''}
     ${d.preBookingNote ? `<p class="note-line small">${ICONS.info}<span>${esc(d.preBookingNote)}</span></p>` : ''}
     <button class="btn" data-book="${esc(d.uid)}">احجز موعدك</button>
@@ -267,7 +268,7 @@ function doctorCardCompact(d) {
     <div class="mini-body">
       <div class="mini-top"><span class="name">د. ${esc(d.name)}</span>
       <span class="pill ${open ? 'open' : 'closed'}"><span class="online-dot ${open ? 'on' : 'off'}" aria-hidden="true"></span>${open ? 'متاح اليوم' : 'مغلق اليوم'}</span></div>
-      <div class="muted mini-spec">${esc(d.specialty || '')}${d.ratingCount ? ' · <span class="star-glyph">★</span> ' + esc(d.ratingAvg) : ''}${d.clinic ? ' · ' + esc(d.clinic) : ''}</div>
+      <div class="muted mini-spec">${esc(d.specialty || '')}${d.ratingCount ? ' · <span class="star-glyph">★</span> ' + esc(d.ratingAvg) : ''}${d.clinic ? ' · ' + esc(d.clinic) : ''}${d.priceExam != null ? ' · الكشف ' + esc(L.fmtPrice(d.priceExam)) : ''}</div>
     </div>
     <button class="btn small mini-book" data-book="${esc(d.uid)}">احجز</button>
   </div>`;
@@ -406,7 +407,11 @@ function doctorFieldsHtml(d) {
     `<button type="button" data-day="${i}" class="${days.includes(i) ? 'on' : ''}">${n}</button>`).join('')}</div>
   <div class="row"><div><label>وقت فتح العيادة</label><input id="fOpen" type="time" value="${esc(d.openTime || '17:00')}"></div>
   <div><label>وقت وصولك إلى العيادة</label><input id="fArrival" type="time" value="${esc(d.arrivalTime || '18:00')}"></div></div>
-  <label>مدة الكشف لكل مريض (بالدقائق)</label><input id="fMinutes" type="number" min="1" max="120" value="${esc(d.minutesPerPatient || 15)}">`;
+  <label>مدة الكشف لكل مريض (بالدقائق)</label><input id="fMinutes" type="number" min="1" max="120" value="${esc(d.minutesPerPatient || 15)}">
+  <h3>أسعار العيادة</h3>
+  <div class="row"><div><label>سعر الكشف (ج.م)</label><input id="fPriceExam" type="number" inputmode="numeric" min="0" step="any" value="${esc(d.priceExam ?? '')}" placeholder="200"></div>
+  <div><label>سعر الاستشارة (ج.م)</label><input id="fPriceConsult" type="number" inputmode="numeric" min="0" step="any" value="${esc(d.priceConsult ?? '')}" placeholder="100"></div>
+  <div><label>سعر الإعادة (ج.م)</label><input id="fPriceFollowup" type="number" inputmode="numeric" min="0" step="any" value="${esc(d.priceFollowup ?? '')}" placeholder="50"></div></div>`;
 }
 function bindDayPicker() {
   const p = $('#dayPicker'); if (!p) return;
@@ -414,12 +419,18 @@ function bindDayPicker() {
 }
 function readDoctorFields() {
   const days = [...document.querySelectorAll('#dayPicker button.on')].map(b => +b.dataset.day);
-  return {
+  const prices = { priceExam: $('#fPriceExam').value, priceConsult: $('#fPriceConsult').value, priceFollowup: $('#fPriceFollowup').value };
+  for (const k in prices) {
+    if (prices[k] === '' || !isFinite(+prices[k]) || +prices[k] < 0)
+      throw new Error('اكتب أسعار العيادة كلها: سعر الكشف وسعر الاستشارة وسعر الإعادة بالجنيه.');
+    prices[k] = +prices[k];
+  }
+  return Object.assign(prices, {
     specialty: $('#fSpecialty').value.trim(), clinic: $('#fClinic').value.trim(),
     address: $('#fAddress').value.trim(), workingDays: days,
     openTime: $('#fOpen').value || '17:00', arrivalTime: $('#fArrival').value || '18:00',
     minutesPerPatient: Math.max(1, +$('#fMinutes').value || 15)
-  };
+  });
 }
 async function saveDoctorDoc(uid, f) {
   const extra = readDoctorFields();
@@ -451,11 +462,16 @@ async function openBooking(doctorUid) {
     <label>اسم المريض ثلاثياً (إجباري)</label><input id="bName" placeholder="الاسم الأول واسم الأب واسم العائلة" value="${esc(state.profile ? state.profile.name : '')}">
     <label>رقم الهاتف المحمول</label><input id="bPhone" inputmode="numeric" maxlength="11" value="${esc(state.profile ? state.profile.phone : '')}">
     <label>رقم هاتف بديل</label><input id="bAltPhone" inputmode="numeric" maxlength="11" placeholder="رقم آخر للتواصل عند الحاجة">
+    <label>نوع الزيارة</label><select id="bVisitType">${L.VISIT_TYPES.map(t => `<option value="${t.key}">${t.label}${L.visitPrice(d, t.key) != null ? ' — ' + esc(L.fmtPrice(L.visitPrice(d, t.key))) : ''}</option>`).join('')}</select>
+    <p class="muted" id="bPriceLine"></p>
     <label>اليوم</label><select id="bDate">${dates.map(x => `<option value="${x.key}">${x.label}</option>`).join('')}</select>
     <p class="muted small">يكون أول حجز في موعد وصول الطبيب ${esc(L.fmtTime(L.parseTime(d.arrivalTime) ?? 0))}، وسنرسل إليك تنبيهاً قبل دورك بنحو 10 دقائق.</p>
     <button class="btn" id="confirmBook">تأكيد الحجز</button>
     <button class="btn ghost" onclick="closeModal()">إلغاء</button>
     <p class="error" id="bookErr"></p>`);
+  const updPrice = () => { const pr = L.visitPrice(d, $('#bVisitType').value);
+    $('#bPriceLine').textContent = pr != null ? 'سعر ' + L.visitLabel($('#bVisitType').value) + ': ' + L.fmtPrice(pr) : ''; };
+  $('#bVisitType').onchange = updPrice; updPrice();
   $('#confirmBook').onclick = async () => {
     try {
       const name = $('#bName').value.trim(), phone = $('#bPhone').value.trim(),
@@ -463,12 +479,12 @@ async function openBooking(doctorUid) {
       if (!L.validTripleName(name)) throw new Error('اكتب اسم المريض ثلاثياً: الاسم الأول واسم الأب واسم العائلة.');
       if (!L.validPhone(phone)) throw new Error('يجب أن يكون رقم الهاتف المحمول 11 رقماً ويبدأ بـ01.');
       if (!L.validPhone(altPhone)) throw new Error('اكتب رقم هاتف بديل صحيحاً من 11 رقماً يبدأ بـ01.');
-      const booking = await createBooking(d, name, phone, date, altPhone);
+      const booking = await createBooking(d, name, phone, date, altPhone, $('#bVisitType').value);
       showTicket(d, booking);
     } catch (e) { $('#bookErr').textContent = e.message && !e.code ? e.message : errText(e); }
   };
 }
-async function createBooking(d, name, phone, date, altPhone) {
+async function createBooking(d, name, phone, date, altPhone, visitType) {
   const counterRef = db.collection('counters').doc(d.uid + '_' + date);
   const bookingRef = db.collection('bookings').doc();
   const code = L.makeCode();
@@ -479,11 +495,12 @@ async function createBooking(d, name, phone, date, altPhone) {
     tx.set(bookingRef, {
       doctorUid: d.uid, doctorName: d.name, patientUid: state.user.uid,
       patientName: name, patientPhone: phone, patientAltPhone: altPhone || '', date, ticket: next, code,
+      visitType: visitType || 'exam', visitPrice: L.visitPrice(d, visitType || 'exam'),
       status: 'waiting', notified10: false, createdAt: nowTs()
     });
     return next;
   });
-  return { id: bookingRef.id, ticket, code, date, patientName: name };
+  return { id: bookingRef.id, ticket, code, date, patientName: name, visitType: visitType || 'exam', visitPrice: L.visitPrice(d, visitType || 'exam') };
 }
 async function showTicket(d, b) {
   const snap = await db.collection('bookings').where('doctorUid', '==', d.uid).where('date', '==', b.date).get().catch(() => null);
@@ -492,7 +509,7 @@ async function showTicket(d, b) {
   modal(`<div class="ticket"><div class="ticket-title">تذكرة دورك لدى د. ${esc(d.name)}</div>
     <div class="num">${b.ticket}</div>
     <div>${b.ticket === 1 ? 'أنت أول حجز، وموعدك هو موعد وصول الطبيب' : 'عدد من يسبقونك: ' + ahead + '، وموعدك التقريبي'} ${esc(L.fmtTime(L.approxMinutes(d, b.ticket)))}</div>
-    <p>التاريخ: ${esc(b.date)}</p><p>رمز الحجز</p><div class="code">${esc(b.code)}</div>
+    <p>التاريخ: ${esc(b.date)}${b.visitType ? ' · ' + esc(L.visitLabel(b.visitType)) + (b.visitPrice != null ? ' — ' + esc(L.fmtPrice(b.visitPrice)) : '') : ''}</p><p>رمز الحجز</p><div class="code">${esc(b.code)}</div>
     <p class="muted small">سنرسل إليك تنبيهاً قبل دورك بنحو 10 دقائق.</p></div>
     <button class="btn black" data-copy-code="${esc(b.code)}">${ICONS.copy} نسخ الكود</button>
     <button class="btn" onclick="closeModal();nav('history')">حسناً</button>`);
@@ -565,7 +582,7 @@ async function renderDoctorHome(keepSearch) {
     $('#completeClinic').onclick = () => renderDoctorSettings(doctorStub());
     return;
   }
-  const incomplete = !d.specialty || !d.clinic || !d.address || !d.openTime || !d.arrivalTime || !d.minutesPerPatient;
+  const incomplete = !d.specialty || !d.clinic || !d.address || !d.openTime || !d.arrivalTime || !d.minutesPerPatient || d.priceExam == null || d.priceConsult == null || d.priceFollowup == null;
   const today = L.dateKey(new Date());
   const snap = await db.collection('bookings').where('doctorUid', '==', d.uid).get().catch(() => null);
   const all = snap ? snap.docs.map(x => Object.assign({ id: x.id }, x.data())) : [];
@@ -575,7 +592,7 @@ async function renderDoctorHome(keepSearch) {
   const shown = L.searchPatients(todays, state.searchQ);
   app.innerHTML = `<h2>لوحة تحكم الطبيب — د. ${esc(d.name)}</h2>
     ${incomplete ? `<div class="card"><div class="name">بيانات عيادتك غير مكتملة</div>
-      <p class="muted">أكمل التخصص واسم العيادة والعنوان والمواعيد حتى تظهر للمرضى بصورة صحيحة.</p>
+      <p class="muted">أكمل التخصص واسم العيادة والعنوان والمواعيد وأسعار الكشف والاستشارة والإعادة حتى تظهر للمرضى بصورة صحيحة.</p>
       <button class="btn" id="completeClinic">أكمل بيانات عيادتك</button></div>` : ''}
     <h3>إجراءات سريعة</h3>
     <div class="actions-grid">
@@ -602,7 +619,7 @@ async function renderDoctorHome(keepSearch) {
     <h3>المنتظرون بالترتيب (${waiting.length})</h3>
     ${shown.length ? shown.map(b => `<div class="card flex"><div style="flex:1">
       <div class="name">${b.ticket}. ${esc(b.patientName)}</div>
-      <div class="muted"><span dir="ltr">${esc(b.patientPhone)}</span>${b.patientAltPhone ? ' · بديل <span dir="ltr">' + esc(b.patientAltPhone) + '</span>' : ''} · ${esc({ waiting: 'في الانتظار', called: 'دوره الآن', done: 'تم الكشف', noshow: 'لم يحضر', cancelled: 'أُلغي' }[b.status] || b.status)} · نحو ${esc(L.fmtTime(L.approxMinutes(d, b.ticket)))}</div></div>
+      <div class="muted"><span dir="ltr">${esc(b.patientPhone)}</span>${b.patientAltPhone ? ' · بديل <span dir="ltr">' + esc(b.patientAltPhone) + '</span>' : ''} · ${esc({ waiting: 'في الانتظار', called: 'دوره الآن', done: 'تم الكشف', noshow: 'لم يحضر', cancelled: 'أُلغي' }[b.status] || b.status)} · نحو ${esc(L.fmtTime(L.approxMinutes(d, b.ticket)))}${b.visitType ? ' · ' + esc(L.visitLabel(b.visitType)) + (b.visitPrice != null ? ' ' + esc(L.fmtPrice(b.visitPrice)) : '') : ''}</div></div>
       ${b.status === 'waiting' || b.status === 'called' ? `<div class="patient-actions">
         <button class="btn small" data-summon="${b.id}">${ICONS.bell} استدعاء${b.summonCount ? ' (' + b.summonCount + ')' : ''}</button>
         <button class="btn small black" data-done="${b.id}">انتهى</button>
@@ -662,6 +679,7 @@ function walkin(d, today) {
   modal(`<h2>حجز من العيادة</h2><label>اسم المريض ثلاثياً (إجباري)</label><input id="wName" placeholder="الاسم الأول واسم الأب واسم العائلة">
     <label>رقم الهاتف المحمول</label><input id="wPhone" inputmode="numeric" maxlength="11">
     <label>رقم هاتف بديل</label><input id="wAltPhone" inputmode="numeric" maxlength="11">
+    <label>نوع الزيارة</label><select id="wVisitType">${L.VISIT_TYPES.map(t => `<option value="${t.key}">${t.label}${L.visitPrice(d, t.key) != null ? ' — ' + esc(L.fmtPrice(L.visitPrice(d, t.key))) : ''}</option>`).join('')}</select>
     <button class="btn" id="wSave">إضافة الحجز</button><button class="btn ghost" onclick="closeModal()">إلغاء</button>
     <p class="error" id="wErr"></p>`);
   $('#wSave').onclick = async () => {
@@ -675,7 +693,8 @@ function walkin(d, today) {
         const c = await tx.get(counterRef); const next = (c.exists ? c.data().count : 0) + 1;
         tx.set(counterRef, { doctorUid: d.uid, date: today, count: next }, { merge: true });
         tx.set(ref, { doctorUid: d.uid, doctorName: d.name, patientUid: 'walkin:' + phone, patientName: name,
-          patientPhone: phone, patientAltPhone: altPhone, date: today, ticket: next, code: L.makeCode(), status: 'waiting', walkin: true, createdAt: nowTs() });
+          patientPhone: phone, patientAltPhone: altPhone, date: today, ticket: next, code: L.makeCode(), status: 'waiting', walkin: true,
+          visitType: $('#wVisitType').value, visitPrice: L.visitPrice(d, $('#wVisitType').value), createdAt: nowTs() });
         return next;
       });
       closeModal(); toast('أُضيف الحجز برقم ' + ticket); renderDoctorHome();
@@ -1095,7 +1114,7 @@ async function renderAccount() {
       </button>
       <div style="flex:1;min-width:0"><div class="name">${esc(p ? p.name : (state.user.isAnonymous ? 'زائر' : ''))}</div>
       <div class="muted">${esc(p ? p.phone : '')} · ${state.role === 'doctor' ? 'طبيب' : 'مريض'}${state.isAdmin ? ' · إدارة التطبيق' : ''}</div></div>
-      <button class="role-switch-small" id="switchRole">تبديل الدور</button>
+      <button class="role-switch-small" id="switchRole">تبديل الحساب</button>
     </div>
       ${state.user.isAnonymous ? '<button class="btn black small" id="convert2">إنشاء حسابي</button>' : ''}
       <input type="file" id="photoCamera" accept="image/*" capture="environment" hidden>
@@ -1146,13 +1165,43 @@ async function renderAccount() {
     };
   };
   const cs = $('#clinicSettings'); if (cs) cs.onclick = async () => renderDoctorSettings((await myDoctorDoc()) || doctorStub());
-  $('#switchRole').onclick = () => { localStorage.removeItem('hajz-role'); state.role = ''; renderRoleChoice(); };
+  $('#switchRole').onclick = openAccountSwitcher;
   const cu = $('#checkUpdateBtn'); if (cu) cu.onclick = () => checkForUpdates(true);
   const vt = $('#vibrateToggle');
   if (vt) vt.onchange = () => { localStorage.setItem('hajz-vibrate', vt.checked ? '1' : '0'); if (vt.checked) vibrateOnNotification(); toast(vt.checked ? 'تم تشغيل الاهتزاز عند وصول إشعار' : 'تم إيقاف الاهتزاز'); };
   $('#logoutBtn').onclick = async () => { state.view = 'account'; await auth.signOut(); toast('تم تسجيل الخروج'); renderAccount(); };
   $('#deleteAccountBtn').onclick = openDeleteAccount;
   if (state.isAdmin) renderAdmin();
+}
+
+/* مبدّل حسابات على طريقة فيسبوك: حسابات هذا الجهاز + إضافة حساب */
+function openAccountSwitcher() {
+  const accounts = deviceAccounts();
+  modal(`<h2>تبديل الحساب</h2>
+    ${accounts.length ? accounts.map((a, i) => `
+      <button class="card account-card switch-row" data-switch="${i}">
+        ${a.photo ? `<img class="avatar" src="${esc(a.photo)}" alt="">` : `<span class="avatar avatar-fallback">${ICONS.user}</span>`}
+        <span class="switch-body"><span class="name">${esc(a.name)}</span>
+        <span class="muted"><span dir="ltr">${esc(a.phone)}</span> · ${a.role === 'doctor' ? 'طبيب' : 'مريض'}</span></span>
+        ${state.user && a.uid === state.user.uid ? '<span class="pill open">الحساب الحالي</span>' : ''}
+      </button>`).join('') : '<p class="muted">لا توجد حسابات محفوظة على هذا الجهاز بعد.</p>'}
+    <button class="btn" id="addAccountBtn">${ICONS.plus} إضافة حساب</button>
+    <button class="btn ghost" onclick="closeModal()">إلغاء</button>`);
+  $('#modalCard').querySelectorAll('[data-switch]').forEach(b => b.onclick = () => {
+    const a = accounts[+b.dataset.switch];
+    closeModal();
+    if (state.user && a.uid === state.user.uid) return toast('هذا هو حسابك الحالي.');
+    state.role = a.role; localStorage.setItem('hajz-role', a.role); setChrome(true);
+    renderAuth(a.role, false, a); /* يطلب كلمة المرور فقط */
+  });
+  $('#addAccountBtn').onclick = () => {
+    modal(`<h2>إضافة حساب</h2>
+      <button class="btn" id="addNew">إنشاء حساب جديد</button>
+      <button class="btn black" id="addLogin">تسجيل الدخول إلى حسابك</button>
+      <button class="btn ghost" onclick="closeModal()">إلغاء</button>`);
+    $('#addNew').onclick = () => { closeModal(); renderNewAccountChoice(); };
+    $('#addLogin').onclick = () => { closeModal(); renderLoginChoice(); };
+  };
 }
 async function renderAdmin() {
   const el = $('#adminPanel'); if (!el) return;

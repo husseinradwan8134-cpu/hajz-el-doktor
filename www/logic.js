@@ -118,12 +118,32 @@
     if (!firstSeenMs) return false;
     return (nowMs - firstSeenMs) >= 5 * 24 * 60 * 60 * 1000;
   }
+
+  function fmtPrice(n) {
+    var v = Number(n);
+    if (!isFinite(v)) return '';
+    return (Math.round(v * 100) / 100).toString().replace(/\.0+$/, '') + ' ج.م';
+  }
+  var VISIT_TYPES = [
+    { key: 'exam', label: 'كشف', field: 'priceExam' },
+    { key: 'consult', label: 'استشارة', field: 'priceConsult' },
+    { key: 'followup', label: 'إعادة', field: 'priceFollowup' }
+  ];
+  function visitPrice(doctor, typeKey) {
+    var t = VISIT_TYPES.filter(function (x) { return x.key === typeKey; })[0] || VISIT_TYPES[0];
+    var v = doctor ? Number(doctor[t.field]) : NaN;
+    return isFinite(v) ? v : null;
+  }
+  function visitLabel(typeKey) {
+    var t = VISIT_TYPES.filter(function (x) { return x.key === typeKey; })[0];
+    return t ? t.label : 'كشف';
+  }
   return {
     DAY_NAMES: DAY_NAMES, validPhone: validPhone, validTripleName: validTripleName,
     canBook: canBook, phoneToEmail: phoneToEmail,
     parseTime: parseTime, fmtTime: fmtTime, dateKey: dateKey, isWorkingDay: isWorkingDay,
     bookableDates: bookableDates, approxMinutes: approxMinutes, aheadCount: aheadCount,
     makeCode: makeCode, searchDoctors: searchDoctors, searchPatients: searchPatients,
-    ratingAvg: ratingAvg, minutesUntilTurn: minutesUntilTurn, isNewerVersion: isNewerVersion, updateMandatory: updateMandatory
+    ratingAvg: ratingAvg, minutesUntilTurn: minutesUntilTurn, isNewerVersion: isNewerVersion, updateMandatory: updateMandatory, fmtPrice: fmtPrice, VISIT_TYPES: VISIT_TYPES, visitPrice: visitPrice, visitLabel: visitLabel
   };
 });
