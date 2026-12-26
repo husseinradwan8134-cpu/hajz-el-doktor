@@ -224,7 +224,7 @@ function renderRoleChoice() {
   setChrome(false); closeModal(); $('#toast').hidden = true;
   app.innerHTML = `<div class="role-wrap">
     <div class="logo-heart role-logo" aria-hidden="true">
-      <svg viewBox="0 0 100 100"><path d="M50 84C20 62 8 44 8 29 8 15 19 6 31 6c8 0 15 4 19 11 4-7 11-11 19-11 12 0 23 9 23 23 0 15-12 33-42 55z" fill="#e11d48"/><polyline points="18,48 38,48 45,34 55,62 61,48 82,48" fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/></svg>
+      <svg viewBox="0 0 100 100"><path d="M50 84C20 62 8 44 8 29 8 15 19 6 31 6c8 0 15 4 19 11 4-7 11-11 19-11 12 0 23 9 23 23 0 15-12 33-42 55z" fill="#e11d48"/><polyline class="heart-ecg" points="18,48 38,48 45,34 55,62 61,48 82,48" fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/></svg>
     </div>
     <div class="role-app-name">حجز الدكتور</div>
     <p class="role-wish">أتمنى لك السلامة</p>
