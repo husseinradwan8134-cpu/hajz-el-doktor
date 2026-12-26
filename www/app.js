@@ -1179,6 +1179,11 @@ async function registerPush() {
     const Push = Cap.Plugins.PushNotifications;
     const perm = await Push.requestPermissions();
     if (perm.receive !== 'granted') return;
+    // High-importance channel so closed-app FCM push shows heads-up + vibrates.
+    if (Push.createChannel) await Push.createChannel({
+      id: 'hajz_notifications', name: 'إشعارات حجز الدكتور',
+      importance: 5, visibility: 1, vibration: true, sound: 'default',
+    }).catch(() => {});
     await Push.register();
     Push.addListener('registration', async token => {
       await db.collection('users').doc(state.user.uid).set(

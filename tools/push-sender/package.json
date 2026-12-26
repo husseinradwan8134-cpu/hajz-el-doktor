@@ -1,0 +1,8 @@
+{
+  "name": "hajz-push-sender",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Closed-app FCM push sender for Hajz El Doktor (runs on GitHub Actions)",
+  "engines": { "node": ">=20" },
+  "dependencies": { "firebase-admin": "^13.0.0" }
+}
