@@ -60,6 +60,43 @@ function vibrateOnNotification() {
     if (navigator.vibrate) navigator.vibrate([220, 110, 220, 110, 320]);
   } catch (e) {}
 }
+
+/* إشعار يظهر فوق أي تطبيق (Heads-up) عند وصول إشعار والتطبيق في الخلفية */
+let appInForeground = !document.hidden;
+document.addEventListener('visibilitychange', () => { appInForeground = !document.hidden; });
+window.addEventListener('blur', () => { appInForeground = false; });
+window.addEventListener('focus', () => { appInForeground = !document.hidden; });
+let localNotifReady = false;
+async function setupLocalNotifications() {
+  try {
+    const LN = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications;
+    if (!LN || localNotifReady) return;
+    localNotifReady = true;
+    await LN.requestPermissions().catch(() => {});
+    if (LN.createChannel) await LN.createChannel({
+      id: 'hajz_alerts', name: 'إشعارات حجز الدكتور',
+      description: 'تنبيهات الحجز واستدعاء الطبيب',
+      importance: 5, visibility: 1, vibration: true
+    }).catch(() => {});
+    LN.addListener('localNotificationActionPerformed', () => { if (state.role) nav('notifications'); });
+  } catch (e) {}
+}
+async function showHeadsUp(title, body) {
+  try {
+    const LN = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications;
+    if (LN) {
+      await setupLocalNotifications();
+      await LN.schedule({ notifications: [{
+        id: Math.floor(Date.now() % 2000000000),
+        title: title || 'حجز الدكتور', body: body || 'لديك إشعار جديد',
+        channelId: 'hajz_alerts',
+        schedule: { at: new Date(Date.now() + 150) }
+      }] });
+      return;
+    }
+    if (window.Notification && Notification.permission === 'granted') new Notification(title || 'حجز الدكتور', { body: body || '' });
+  } catch (e) {}
+}
 function modal(html) { if (!html) return; $('#modalCard').innerHTML = html; $('#modal').hidden = false; }
 function closeModal() { $('#modal').hidden = true; $('#modalCard').innerHTML = ''; }
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
@@ -146,7 +183,7 @@ function banned() { return state.profile && state.profile.banned === true; }
 auth.onAuthStateChanged(async user => {
   state.user = user; state.authReady = true;
   await loadProfile().catch(() => {});
-  watchNotifications(); registerPush();
+  watchNotifications(); registerPush(); setupLocalNotifications();
   setTimeout(() => $('#splash').classList.add('gone'), 1500);
   if (!state.role) { setChrome(false); return renderRoleChoice(); }
   setChrome(true); render();
@@ -716,7 +753,9 @@ function watchNotifications() {
         const fresh = snap.docChanges().filter(c => c.type === 'added' && !c.doc.data().read);
         if (fresh.length) {
           vibrateOnNotification();
-          toast(fresh[0].doc.data().title || 'إشعار جديد');
+          const n = fresh[0].doc.data();
+          if (document.hidden || !appInForeground) showHeadsUp(n.title, n.body);
+          else toast(n.title || 'إشعار جديد');
         }
       }
       firstSnap = false;
@@ -1145,7 +1184,7 @@ async function registerPush() {
       await db.collection('users').doc(state.user.uid).set(
         { fcmTokens: firebase.firestore.FieldValue.arrayUnion(token.value) }, { merge: true }).catch(() => {});
     });
-    Push.addListener('pushNotificationReceived', n => { vibrateOnNotification(); toast(n.title || 'إشعار جديد'); });
+    Push.addListener('pushNotificationReceived', n => { vibrateOnNotification(); if (document.hidden || !appInForeground) showHeadsUp(n.title, n.body); else toast(n.title || 'إشعار جديد'); });
   } catch (e) { /* web build: in-app notifications only */ }
 }
 
