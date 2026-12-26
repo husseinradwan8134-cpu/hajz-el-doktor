@@ -188,11 +188,12 @@ function doctorCardCompact(d) {
   const open = d.isOpen !== false && L.isWorkingDay(d, today) && !d.banned;
   return `<div class="card doctor-mini" data-doctor-details="${esc(d.uid)}" role="button" tabindex="0">
     ${d.photo ? `<img class="avatar" src="${esc(d.photo)}" alt="">` : `<div class="avatar avatar-fallback">${ICONS.stethoscope}</div>`}
-    <div class="name">د. ${esc(d.name)}</div>
-    <div class="muted mini-spec">${esc(d.specialty || '')}${d.ratingCount ? ' · <span class="star-glyph">★</span> ' + esc(d.ratingAvg) : ''}</div>
-    <span class="pill ${open ? 'open' : 'closed'}"><span class="online-dot ${open ? 'on' : 'off'}" aria-hidden="true"></span>${open ? 'متاح اليوم' : 'مغلق اليوم'}</span>
-    <p class="meta mini-clinic">${ICONS.building}<span>${esc(d.clinic || d.address || '')}</span></p>
-    <button class="btn small" data-book="${esc(d.uid)}">احجز موعدك</button>
+    <div class="mini-body">
+      <div class="mini-top"><span class="name">د. ${esc(d.name)}</span>
+      <span class="pill ${open ? 'open' : 'closed'}"><span class="online-dot ${open ? 'on' : 'off'}" aria-hidden="true"></span>${open ? 'متاح اليوم' : 'مغلق اليوم'}</span></div>
+      <div class="muted mini-spec">${esc(d.specialty || '')}${d.ratingCount ? ' · <span class="star-glyph">★</span> ' + esc(d.ratingAvg) : ''}${d.clinic ? ' · ' + esc(d.clinic) : ''}</div>
+    </div>
+    <button class="btn small mini-book" data-book="${esc(d.uid)}">احجز</button>
   </div>`;
 }
 function openDoctorDetails(doctorUid) {
