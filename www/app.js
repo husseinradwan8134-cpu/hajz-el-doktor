@@ -4,6 +4,9 @@ const FIREBASE_CONFIG = {"apiKey": "AIzaSyDStgvHJBTjh2vdNPNYytF414vws2CmAos", "a
 firebase.initializeApp(FIREBASE_CONFIG);
 const auth = firebase.auth();
 const db = firebase.firestore();
+const APP_VERSION = '1.0.3';
+/* حفظ جلسة الدخول على الجهاز صراحةً حتى لا يخرج المستخدم عند إغلاق التطبيق */
+auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
 const L = window.HajzLogic;
 const $ = (s, r) => (r || document).querySelector(s);
 const app = $('#app');
@@ -29,12 +32,14 @@ const ICONS = {
   trash: svgIcon('<path d="M4.5 6.5h15M9.5 6V4h5v2M6.5 6.5l1 13h9l1-13M10 10.5v6M14 10.5v6"/>'),
   search: svgIcon('<circle cx="11" cy="11" r="7"/><path d="M20.5 20.5 16.7 16.7"/>'),
   ticket: svgIcon('<path d="M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2.5a2.5 2.5 0 0 0 0 5V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2.5a2.5 2.5 0 0 0 0-5z"/><path d="M14 6v2M14 11v2M14 16v2"/>'),
+  support: svgIcon('<path d="M4 13a8 8 0 0 1 16 0"/><rect x="2.8" y="13" width="4" height="6.5" rx="2"/><rect x="17.2" y="13" width="4" height="6.5" rx="2"/><path d="M19.5 19.5c0 1.4-1.6 2.5-4 2.5h-2.5"/>'),
+  star: svgIcon('<path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.6 9.7l5.8-.8z"/>'),
   megaphone: svgIcon('<path d="M4 10.5v3.5h3L18 19V5L7 10.5H4z"/><path d="M7 14v4.5a1.8 1.8 0 0 0 3.6 0V15.4"/><path d="M20.5 9a4.5 4.5 0 0 1 0 6"/>')
 };
 
 let state = {
   user: null, profile: null, isAdmin: false, role: localStorage.getItem('hajz-role') || '',
-  view: 'home', searchQ: '', doctors: [], unsubs: [], notifCount: 0, selectedDoctor: null
+  view: 'home', searchQ: '', doctors: [], unsubs: [], notifCount: 0, selectedDoctor: null, authReady: false
 };
 
 function toast(msg) {
@@ -106,13 +111,15 @@ async function loadProfile() {
 function banned() { return state.profile && state.profile.banned === true; }
 
 auth.onAuthStateChanged(async user => {
-  state.user = user;
+  state.user = user; state.authReady = true;
   await loadProfile().catch(() => {});
   watchNotifications(); registerPush();
   setTimeout(() => $('#splash').classList.add('gone'), 900);
   if (!state.role) { setChrome(false); return renderRoleChoice(); }
   setChrome(true); render();
 });
+/* إن تأخرت حالة الدخول، لا نترك المستخدم أمام شاشة تحميل إلى الأبد */
+setTimeout(() => { if (!state.authReady) { state.authReady = true; if (state.role) render(); } }, 6000);
 
 function renderRoleChoice() {
   setChrome(false); closeModal(); $('#toast').hidden = true;
@@ -191,8 +198,27 @@ async function guestLogin() {
   try { await auth.signInAnonymously(); toast('تم تسجيل الدخول كزائر'); }
   catch (e) { toast(errText(e)); renderAuth('patient'); }
 }
-function renderAuth(role, convert) {
+function renderAuth(role, convert, prefill, mode) {
   setChrome(true);
+  const known = prefill || deviceAccounts().find(a => a.role === role);
+  if (!convert && mode !== 'register' && known) {
+    /* حساب محفوظ على الجهاز: الدخول بكلمة المرور فقط، دون نموذج تسجيل مزدحم */
+    app.innerHTML = `<h2>تسجيل الدخول</h2>
+      <div class="card"><div class="flex"><div class="avatar avatar-fallback">${ICONS.user}</div>
+        <div><div class="name">${esc(known.name)}</div>
+        <div class="muted" dir="ltr">${esc(known.phone)}</div></div></div></div>
+      <label>كلمة المرور</label><input id="fPass" type="password" placeholder="كلمة مرور حسابك" autocomplete="current-password">
+      <input id="fPhone" type="hidden" value="${esc(known.phone)}">
+      <button class="btn" id="loginBtn2">تسجيل الدخول</button>
+      <button class="btn ghost" id="toRegister">إنشاء حساب جديد</button>
+      <button class="btn ghost" id="otherAccount">الدخول بحساب آخر</button>
+      <p class="error" id="authErr"></p>`;
+    $('#loginBtn2').onclick = () => doLogin(known.role || role);
+    $('#toRegister').onclick = () => renderAuth(role, false, null, 'register');
+    $('#otherAccount').onclick = () => renderAuth(role, false, null, 'register');
+    setTimeout(() => { const f = $('#fPass'); if (f) f.focus(); }, 50);
+    return;
+  }
   app.innerHTML = `<h2>${convert ? 'اجعل حسابك رسمياً' : (role === 'doctor' ? 'حساب الطبيب' : 'حساب المريض')}</h2>
     ${role === 'patient' && !convert ? '<button class="btn black" id="guestBtn2">الدخول كزائر</button>' : ''}
     <label>الاسم</label><input id="fName" autocomplete="name" placeholder="الاسم الكامل">
@@ -694,6 +720,89 @@ function openReport(targetUid, targetName) {
   };
 }
 
+/* ---------- الدعم الفني وتقييم التطبيق ---------- */
+function supportIdentity() {
+  const known = deviceAccounts()[0] || {};
+  return {
+    name: (state.profile && state.profile.name) || known.name || '',
+    phone: (state.profile && state.profile.phone) || known.phone || '',
+    role: state.role || known.role || 'patient'
+  };
+}
+function requireSignedInForSupport() {
+  if (state.user) return true;
+  toast('سجّل الدخول أولاً، ولو كزائر، حتى يصلنا طلبك.');
+  if (state.role === 'patient') guestLogin().then(() => { if (state.user) openSupport(); });
+  else renderAuth(state.role || 'doctor');
+  return false;
+}
+function openSupport() {
+  if (!requireSignedInForSupport()) return;
+  if (banned()) return toast('حسابك محظور.');
+  const idn = supportIdentity();
+  modal(`<h2>الدعم الفني</h2>
+    <p class="muted small">اكتب مشكلتك وستصل إلى فريق دعم التطبيق، وسنتواصل معك على رقم هاتفك.</p>
+    <label>الاسم</label><input id="supName" value="${esc(idn.name)}">
+    <label>رقم الهاتف المحمول</label><input id="supPhone" inputmode="numeric" maxlength="11" value="${esc(idn.phone)}">
+    <label>موضوع المشكلة</label><input id="supSubject" placeholder="مثال: لا أستطيع تسجيل الدخول">
+    <label>تفاصيل المشكلة</label><textarea id="supMsg" placeholder="اشرح ما حدث بالتفصيل"></textarea>
+    <button class="btn" id="supSend">إرسال إلى فريق الدعم</button>
+    <button class="btn ghost" onclick="closeModal()">إلغاء</button>
+    <p class="error" id="supErr"></p>`);
+  $('#supSend').onclick = async () => {
+    try {
+      const name = $('#supName').value.trim(), phone = $('#supPhone').value.trim();
+      const subject = $('#supSubject').value.trim(), message = $('#supMsg').value.trim();
+      if (!name) throw new Error('اكتب اسمك.');
+      if (!L.validPhone(phone)) throw new Error('يجب أن يكون رقم الهاتف المحمول 11 رقماً ويبدأ بـ01.');
+      if (!subject || !message) throw new Error('اكتب موضوع المشكلة وتفاصيلها.');
+      await db.collection('support').add({
+        uid: state.user.uid, name, phone, role: idn.role, subject, message,
+        appVersion: APP_VERSION, status: 'new', createdAt: nowTs()
+      });
+      closeModal(); toast('وصل طلبك إلى فريق الدعم، شكراً لك');
+    } catch (e) { $('#supErr').textContent = e.message && !e.code ? e.message : errText(e); }
+  };
+}
+function openAppRating() {
+  if (!requireSignedInForSupport()) return;
+  if (banned()) return toast('حسابك محظور.');
+  const idn = supportIdentity();
+  let stars = 5;
+  modal(`<h2>قيّم التطبيق</h2>
+    <p class="muted small">رأيك يساعدنا على تحسين «حجز الدكتور».</p>
+    <div class="stars" id="appStarRow">${[1,2,3,4,5].map(i => `<span data-star="${i}" class="on">★</span>`).join('')}</div>
+    <label>تعليقك (اختياري)</label><textarea id="appRateComment" placeholder="ما الذي أعجبك؟ وما الذي نطوّره؟"></textarea>
+    <button class="btn" id="appRateSave">إرسال التقييم</button>
+    <button class="btn ghost" onclick="closeModal()">إلغاء</button>`);
+  const row = $('#appStarRow');
+  row.querySelectorAll('span').forEach(sp => sp.onclick = () => {
+    stars = +sp.dataset.star;
+    row.querySelectorAll('span').forEach(x => x.classList.toggle('on', +x.dataset.star <= stars));
+  });
+  $('#appRateSave').onclick = async () => {
+    try {
+      await db.collection('appRatings').add({
+        uid: state.user.uid, name: idn.name, phone: idn.phone, role: idn.role,
+        stars, comment: $('#appRateComment').value.trim(),
+        appVersion: APP_VERSION, createdAt: nowTs()
+      });
+      closeModal(); toast('شكراً لتقييمك التطبيق');
+    } catch (e) { toast(errText(e)); }
+  };
+}
+function supportButtonsHtml() {
+  return `<h3>الدعم والتقييم</h3>
+    <div class="actions-grid">
+      <button class="action-btn" id="supportBtn">${ICONS.support}<span>الدعم الفني</span></button>
+      <button class="action-btn" id="appRateBtn">${ICONS.star}<span>قيّم التطبيق</span></button>
+    </div>`;
+}
+function bindSupportButtons() {
+  const sb = $('#supportBtn'); if (sb) sb.onclick = openSupport;
+  const rb = $('#appRateBtn'); if (rb) rb.onclick = openAppRating;
+}
+
 /* ---------- account / admin ---------- */
 function compressPhoto(file) {
   return new Promise((resolve, reject) => {
@@ -710,14 +819,26 @@ function compressPhoto(file) {
 }
 async function renderAccount() {
   const accounts = deviceAccounts();
+  if (!state.authReady) { loading(); return; }
   if (!state.user) {
     app.innerHTML = `<h2>حسابي</h2>
+      ${accounts.length ? `<p class="muted">اضغط على حسابك للدخول بكلمة المرور فقط.</p>` + accounts.map((a, i) =>
+        `<button class="card account-card" data-account="${i}"><div class="flex">
+          <div class="avatar avatar-fallback">${ICONS.user}</div>
+          <div style="text-align:start"><div class="name">${esc(a.name)}</div>
+          <div class="muted"><span dir="ltr">${esc(a.phone)}</span> · ${a.role === 'doctor' ? 'طبيب' : 'مريض'}</div></div>
+        </div></button>`).join('') : ''}
       ${state.role === 'patient' ? '<button class="btn black" id="guestBtn3">الدخول كزائر</button>' : ''}
-      <button class="btn" id="authBtn">${state.role === 'doctor' ? 'دخول / تسجيل طبيب' : 'دخول / تسجيل مريض'}</button>
-      ${accounts.length ? `<h3>حسابات على هذا الجهاز (${accounts.length})</h3>` + accounts.map(a =>
-        `<div class="card">${esc(a.name)} — ${esc(a.phone)} — ${a.role === 'doctor' ? 'طبيب' : 'مريض'}</div>`).join('') : ''}`;
+      <button class="btn ${accounts.length ? 'ghost' : ''}" id="authBtn">${state.role === 'doctor' ? 'دخول / تسجيل طبيب' : 'دخول / تسجيل مريض'}</button>
+      ${supportButtonsHtml()}`;
+    app.querySelectorAll('[data-account]').forEach(b => b.onclick = () => {
+      const a = accounts[+b.dataset.account];
+      state.role = a.role; localStorage.setItem('hajz-role', a.role); setChrome(true);
+      renderAuth(a.role, false, a);
+    });
     const g = $('#guestBtn3'); if (g) g.onclick = guestLogin;
     $('#authBtn').onclick = () => renderAuth(state.role);
+    bindSupportButtons();
     return;
   }
   const p = state.profile;
@@ -730,13 +851,16 @@ async function renderAccount() {
       ${p ? '<label>صورتك الشخصية</label><input type="file" id="photoInput" accept="image/*">' : ''}
     </div>
     ${state.role === 'doctor' && p ? '<button class="btn ghost" id="clinicSettings">تعديل مواعيد العيادة وإعداداتها</button>' : ''}
+    ${supportButtonsHtml()}
     <h3>الإعدادات</h3>
     <div class="card"><b>كل الحسابات على هذا الجهاز (${accounts.length})</b>
-      ${accounts.map(a => `<p>${esc(a.name)} — ${esc(a.phone)} — ${a.role === 'doctor' ? 'طبيب' : 'مريض'}</p>`).join('') || '<p class="muted">لا توجد حسابات محفوظة.</p>'}
-      <p class="muted small">رقم حسابك: ${esc(state.user.uid)}</p></div>
+      ${accounts.map(a => `<p>${esc(a.name)} — <span dir="ltr">${esc(a.phone)}</span> — ${a.role === 'doctor' ? 'طبيب' : 'مريض'}${a.uid === state.user.uid ? ' · الحساب الحالي' : ''}</p>`).join('') || '<p class="muted">لا توجد حسابات محفوظة.</p>'}
+      <p class="muted small">رقم حسابك: ${esc(state.user.uid)}</p>
+      <p class="muted small">إصدار التطبيق: ${APP_VERSION}</p></div>
     <button class="btn ghost" id="switchRole">أنا ${state.role === 'doctor' ? 'مريض ولست طبيباً' : 'طبيب ولست مريضاً'}</button>
     <button class="btn ghost" id="logoutBtn">تسجيل الخروج</button>
     ${state.isAdmin ? '<div id="adminPanel"></div>' : ''}`;
+  bindSupportButtons();
   const cv = $('#convert2'); if (cv) cv.onclick = () => renderAuth('patient', true);
   const ph = $('#photoInput');
   if (ph) ph.onchange = async () => {
@@ -754,14 +878,32 @@ async function renderAccount() {
 async function renderAdmin() {
   const el = $('#adminPanel'); if (!el) return;
   el.innerHTML = '<h3>لوحة تحكم إدارة التطبيق</h3><p class="muted">جارٍ جلب البيانات…</p>';
-  const [users, reports] = await Promise.all([
+  const [users, reports, support, appRatings] = await Promise.all([
     db.collection('users').get().catch(() => null),
-    db.collection('reports').get().catch(() => null)
+    db.collection('reports').get().catch(() => null),
+    db.collection('support').get().catch(() => null),
+    db.collection('appRatings').get().catch(() => null)
   ]);
   const us = users ? users.docs.map(d => Object.assign({ uid: d.id }, d.data())) : [];
   const rs = reports ? reports.docs.map(d => Object.assign({ id: d.id }, d.data())) : [];
+  const sup = (support ? support.docs.map(d => Object.assign({ id: d.id }, d.data())) : [])
+    .sort((a, b) => ((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0));
+  const ars = appRatings ? appRatings.docs.map(d => Object.assign({ id: d.id }, d.data())) : [];
+  const arAgg = L.ratingAvg(ars);
   el.innerHTML = `<h3>لوحة تحكم إدارة التطبيق</h3>
-    <p>الأطباء: ${us.filter(u => u.role === 'doctor').length} · المرضى: ${us.filter(u => u.role === 'patient').length} · البلاغات: ${rs.length}</p>
+    <p>الأطباء: ${us.filter(u => u.role === 'doctor').length} · المرضى: ${us.filter(u => u.role === 'patient').length} · البلاغات: ${rs.length} · طلبات الدعم الجديدة: ${sup.filter(x => x.status === 'new').length}</p>
+    <h3>رسائل الدعم الفني</h3>
+    ${sup.length ? sup.map(x => `<div class="card"><b>${esc(x.subject)}</b>
+      <p>${esc(x.message)}</p>
+      <p class="muted">${esc(x.name)} · <span dir="ltr">${esc(x.phone)}</span> · ${x.role === 'doctor' ? 'طبيب' : 'مريض'} · إصدار ${esc(x.appVersion || '')}</p>
+      <span class="pill ${x.status === 'new' ? 'open' : 'grey'}">${x.status === 'new' ? 'جديد' : 'تمت قراءته'}</span>
+      ${x.status === 'new' ? `<button class="btn ghost small" data-supread="${x.id}">تمت القراءة</button>` : ''}
+    </div>`).join('') : '<p class="muted">لا توجد رسائل دعم بعد.</p>'}
+    <h3>تقييم التطبيق</h3>
+    <p>${ars.length ? '<span class="star-glyph">★</span> ' + arAgg.avg + ' من 5 · ' + arAgg.count + ' تقييم' : 'لا توجد تقييمات للتطبيق بعد.'}</p>
+    ${ars.map(x => `<div class="card"><span class="star-glyph">${'★'.repeat(x.stars || 0)}</span>
+      <p>${esc(x.comment || '')}</p>
+      <p class="muted">${esc(x.name)} · <span dir="ltr">${esc(x.phone)}</span> · ${x.role === 'doctor' ? 'طبيب' : 'مريض'} · إصدار ${esc(x.appVersion || '')}</p></div>`).join('')}
     <h3>البلاغات</h3>
     ${rs.length ? rs.map(r => `<div class="card"><b>${esc(r.targetName)}</b><p>${esc(r.reason)}</p>
       <span class="pill grey">${esc({ new: 'جديد' }[r.status] || r.status)}</span></div>`).join('') : '<p class="muted">لا توجد بلاغات.</p>'}
@@ -769,6 +911,10 @@ async function renderAdmin() {
     ${us.map(u => `<div class="card flex"><div style="flex:1"><b>${esc(u.name)}</b>
       <div class="muted">${esc(u.phone)} · ${u.role === 'doctor' ? 'طبيب' : 'مريض'}${u.banned ? ' · محظور' : ''}</div></div>
       <button class="btn ${u.banned ? 'black' : 'ghost'} small" style="width:auto" data-ban="${u.uid}" data-banned="${u.banned ? 1 : 0}">${u.banned ? 'إلغاء الحظر' : 'حظر'}</button></div>`).join('')}`;
+  el.querySelectorAll('[data-supread]').forEach(b => b.onclick = async () => {
+    await db.collection('support').doc(b.dataset.supread).update({ status: 'read' });
+    toast('عُلّمت الرسالة كمقروءة'); renderAdmin();
+  });
   el.querySelectorAll('[data-ban]').forEach(b => b.onclick = async () => {
     const ban = b.dataset.banned !== '1';
     await db.collection('users').doc(b.dataset.ban).update({ banned: ban });

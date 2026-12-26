@@ -1,0 +1,120 @@
+rules_version = '2';
+// «حجز الدكتور» — final security rules, ready to paste in Firebase Console
+// (Firestore Database > Rules) or deploy with: firebase deploy --only firestore:rules
+//
+// Auth: phone + password mapped to synthetic email <phone>@hajzeldoktor.app.
+// Guests use Firebase Anonymous Auth (enable it: Authentication > Sign-in method > Anonymous),
+// then link the phone credential to keep the same uid and bookings.
+// Admin: existence of /admins/{uid} (created manually in the console for Hussein only).
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function userDoc() { return get(/databases/$(database)/documents/users/$(request.auth.uid)); }
+    function hasProfile() { return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)); }
+    function isAdmin() {
+      return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+    function notBanned() {
+      return signedIn() && (!hasProfile() || userDoc().data.banned != true);
+    }
+    function isDoctor(uid) {
+      return exists(/databases/$(database)/documents/doctors/$(uid));
+    }
+
+    // Admin list: readable only by the admin themselves; writable only from console.
+    match /admins/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if signedIn() && request.auth.uid == uid
+                    && request.resource.data.role in ['patient', 'doctor']
+                    && request.resource.data.banned == false;
+      // Owner edits own profile but cannot change role or unban themselves.
+      allow update: if isAdmin()
+                    || (notBanned() && request.auth.uid == uid
+                        && request.resource.data.role == resource.data.role
+                        && request.resource.data.banned == resource.data.banned);
+      allow delete: if isAdmin();
+    }
+
+    // Public doctor directory (name, specialty, clinic, schedule, note, rating).
+    match /doctors/{doctorId} {
+      allow read: if true;
+      allow create: if notBanned() && request.auth.uid == doctorId
+                    && request.resource.data.banned == false;
+      // Doctor edits own listing (not the ban flag); patients may only bump rating fields.
+      allow update: if isAdmin()
+                    || (notBanned() && request.auth.uid == doctorId
+                        && request.resource.data.banned == resource.data.banned)
+                    || (notBanned()
+                        && request.resource.data.diff(resource.data).affectedKeys()
+                             .hasOnly(['ratingAvg', 'ratingCount']));
+      allow delete: if isAdmin();
+    }
+
+    // Per-doctor-per-day ticket counter; only ever increments by 1.
+    match /counters/{counterId} {
+      allow read: if signedIn();
+      allow create: if notBanned() && request.resource.data.count == 1;
+      allow update: if notBanned()
+                    && request.resource.data.count == resource.data.count + 1
+                    && request.resource.data.doctorUid == resource.data.doctorUid
+                    && request.resource.data.date == resource.data.date;
+      allow delete: if isAdmin();
+    }
+
+    match /bookings/{bookingId} {
+      allow read: if signedIn() && (resource.data.patientUid == request.auth.uid
+                    || resource.data.doctorUid == request.auth.uid || isAdmin());
+      // Patient books for themselves; doctor adds walk-ins for their own clinic.
+      allow create: if notBanned()
+                    && (request.resource.data.patientUid == request.auth.uid
+                        || request.resource.data.doctorUid == request.auth.uid)
+                    && isDoctor(request.resource.data.doctorUid)
+                    && request.resource.data.status == 'waiting';
+      allow update: if isAdmin()
+                    || (notBanned() && (resource.data.patientUid == request.auth.uid
+                        || resource.data.doctorUid == request.auth.uid));
+      allow delete: if isAdmin();
+    }
+
+    match /notifications/{id} {
+      allow read, update: if signedIn() && resource.data.toUid == request.auth.uid;
+      allow create: if notBanned();
+      allow delete: if isAdmin() || (signedIn() && resource.data.toUid == request.auth.uid);
+    }
+
+    match /ratings/{id} {
+      allow read: if true;
+      allow create: if notBanned() && hasProfile()
+                    && request.resource.data.patientUid == request.auth.uid
+                    && request.resource.data.stars >= 1 && request.resource.data.stars <= 5;
+      allow update, delete: if isAdmin()
+                    || (signedIn() && resource.data.patientUid == request.auth.uid);
+    }
+
+    match /reports/{id} {
+      allow create: if notBanned();
+      allow read, update, delete: if isAdmin();
+    }
+
+    // Support messages to the app team (Hussein): users send, admin reads/marks read.
+    match /support/{id} {
+      allow create: if notBanned()
+                    && request.resource.data.uid == request.auth.uid
+                    && request.resource.data.status == 'new';
+      allow read, update, delete: if isAdmin();
+    }
+
+    // Ratings of the app itself: users rate, admin sees average/count and comments.
+    match /appRatings/{id} {
+      allow create: if notBanned()
+                    && request.resource.data.uid == request.auth.uid
+                    && request.resource.data.stars >= 1 && request.resource.data.stars <= 5;
+      allow read, update, delete: if isAdmin();
+    }
+  }
+}

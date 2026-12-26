@@ -152,3 +152,7 @@ a.tel{text-decoration:none}
 .action-btn.primary .ic{color:#fff}
 .action-btn.danger{color:var(--red-dark)}
 .action-btn.danger .ic{color:var(--red)}
+
+/* ---------- account cards (tappable device accounts) ---------- */
+button.account-card{display:block;width:100%;text-align:start;font:inherit;cursor:pointer}
+button.account-card:active{border-color:var(--red)}
