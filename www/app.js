@@ -4,8 +4,8 @@ const FIREBASE_CONFIG = {"apiKey": "AIzaSyDStgvHJBTjh2vdNPNYytF414vws2CmAos", "a
 firebase.initializeApp(FIREBASE_CONFIG);
 const auth = firebase.auth();
 const db = firebase.firestore();
-const APP_VERSION = '1.0.7';
-const APP_VERSION_CODE = 8;
+const APP_VERSION = '1.0.8';
+const APP_VERSION_CODE = 9;
 const UPDATE_URL = 'https://husseinradwan8134-cpu.github.io/hajz-el-doktor/version.json';
 /* حفظ جلسة الدخول على الجهاز صراحةً حتى لا يخرج المستخدم عند إغلاق التطبيق */
 auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
@@ -326,6 +326,12 @@ function watchMyTurn() {
     }, () => {});
   state.turnUnsubs.push(un);
 }
+function aheadText(i) {
+  if (i === 0) return 'حان دورك الآن، تفضل بالحضور إلى العيادة.';
+  if (i === 1) return 'أمامك شخص واحد فقط، استعد للحضور إلى العيادة.';
+  if (i === 2) return 'أمامك شخصان فقط، استعد للحضور إلى العيادة.';
+  return 'أمامك ' + i + ' أشخاص، استعد للحضور إلى العيادة.';
+}
 async function notifyNearTurn(doctorUid) {
   try {
     const today = L.dateKey(new Date());
@@ -334,9 +340,12 @@ async function notifyNearTurn(doctorUid) {
     const rows = snap.docs.map(d => Object.assign({ id: d.id, ref: d.ref }, d.data())).sort((x, y) => x.ticket - y.ticket);
     for (let i = 0; i < rows.length && i <= 3; i++) {
       const b = rows[i];
-      if (b.notified3) continue;
-      await b.ref.update({ notified3: true }).catch(() => {});
-      await notify(b.patientUid, 'اقترب دورك', 'أمامك ' + i + ' ' + (i === 1 ? 'مريض' : 'من المرضى') + ' لدى د. ' + b.doctorName + '، استعد للحضور إلى العيادة.', b.id);
+      const flag = 'notifiedStep' + i;
+      if (b[flag] || (i === 3 && b.notified3)) continue;
+      const upd = { notified3: true }; upd[flag] = true;
+      await b.ref.update(upd).catch(() => {});
+      await notify(b.patientUid, i === 0 ? 'حان دورك' : 'اقترب دورك',
+        aheadText(i) + ' (د. ' + b.doctorName + '، رقمك ' + b.ticket + ')', b.id);
     }
   } catch (e) {}
 }
@@ -662,7 +671,10 @@ async function renderDoctorHome(keepSearch) {
   const todays = all.filter(b => b.date === today).sort((a, b) => a.ticket - b.ticket);
   const waiting = todays.filter(b => b.status === 'waiting');
   const upcoming = all.filter(b => b.date > today && b.status === 'waiting').sort((a, b) => a.date.localeCompare(b.date));
-  const shown = L.searchPatients(todays, state.searchQ);
+  const shown = L.searchPatients(todays, state.searchQ).slice().sort((x, y) => {
+    const rank = s => (s === 'waiting' || s === 'called') ? 0 : 1;
+    return rank(x.status) - rank(y.status) || x.ticket - y.ticket;
+  });
   app.innerHTML = `<h2>لوحة تحكم الطبيب — د. ${esc(d.name)}</h2>
     ${incomplete ? `<div class="card"><div class="name">بيانات عيادتك غير مكتملة</div>
       <p class="muted">أكمل التخصص واسم العيادة والعنوان والمواعيد وأسعار الكشف والاستشارة والإعادة حتى تظهر للمرضى بصورة صحيحة.</p>
@@ -689,15 +701,17 @@ async function renderDoctorHome(keepSearch) {
       <div class="card"><b>${(todays.find(b => b.status === 'called') || {}).ticket || '—'}</b>الدور الحالي</div>
     </div>
     <button class="btn" id="callNext" ${waiting.length ? '' : 'disabled'}>ابدأ واستدعِ التالي</button>
-    <h3>المنتظرون بالترتيب (${waiting.length})</h3>
+    <h3>حجوزات اليوم بالترتيب (${todays.length}) — المنتظرون ${waiting.length}</h3>
     ${shown.length ? shown.map(b => `<div class="card flex"><div style="flex:1">
-      <div class="name">${b.ticket}. ${esc(b.patientName)}${b.isFamily ? ' <span class="pill grey">حجز عائلي' + (b.relation ? ' · ' + esc(b.relation) : '') + '</span>' : ''}</div>
-      <div class="muted"><span dir="ltr">${esc(b.patientPhone)}</span>${b.patientAltPhone ? ' · بديل <span dir="ltr">' + esc(b.patientAltPhone) + '</span>' : ''} · ${esc({ waiting: 'في الانتظار', called: 'دوره الآن', done: 'تم الكشف', noshow: 'لم يحضر', cancelled: 'أُلغي' }[b.status] || b.status)} · نحو ${esc(L.fmtTime(L.approxMinutes(d, b.ticket)))}${b.visitType ? ' · ' + esc(L.visitLabel(b.visitType)) + (b.visitPrice != null ? ' ' + esc(L.fmtPrice(b.visitPrice)) : '') : ''}</div></div>
+      <div class="name">${b.status === 'waiting' || b.status === 'called' ? `<button class="check-btn" data-done="${b.id}" aria-label="انتهى المريض وغادر" title="انتهى وغادر">✓</button> ` : ''}${b.ticket}. ${esc(b.patientName)}${b.isFamily ? ' <span class="pill grey">حجز عائلي' + (b.relation ? ' · ' + esc(b.relation) : '') + '</span>' : ''}</div>
+      <div class="muted"><span dir="ltr">${esc(b.patientPhone)}</span> <button class="call-btn" data-call-patient="${esc(b.patientPhone)}" data-call-name="${esc(b.patientName)}" aria-label="اتصال بالمريض">☎</button>${b.patientAltPhone ? ' · بديل <span dir="ltr">' + esc(b.patientAltPhone) + '</span> <button class="call-btn" data-call-patient="' + esc(b.patientAltPhone) + '" data-call-name="' + esc(b.patientName) + '" aria-label="اتصال بالرقم البديل">☎</button>' : ''} · ${esc({ waiting: 'في الانتظار', called: 'دوره الآن', done: 'تم الكشف', noshow: 'لم يحضر', cancelled: 'أُلغي' }[b.status] || b.status)} · نحو ${esc(L.fmtTime(L.approxMinutes(d, b.ticket)))}${b.visitType ? ' · ' + esc(L.visitLabel(b.visitType)) + (b.visitPrice != null ? ' ' + esc(L.fmtPrice(b.visitPrice)) : '') : ''}</div></div>
       ${b.status === 'waiting' || b.status === 'called' ? `<div class="patient-actions">
         <button class="btn small" data-summon="${b.id}">${ICONS.bell} استدعاء${b.summonCount ? ' (' + b.summonCount + ')' : ''}</button>
         <button class="btn small black" data-done="${b.id}">انتهى</button>
         <button class="btn ghost small" data-noshow="${b.id}">لم يحضر</button>
-        <button class="btn ghost small" data-rx="${b.id}">روشتة إلكترونية</button></div>` : `<div class="patient-actions"><button class="btn ghost small" data-rx="${b.id}">روشتة إلكترونية</button></div>`}
+        <button class="btn ghost small" data-rx="${b.id}">روشتة إلكترونية</button></div>` : `<div class="patient-actions">
+        ${b.status === 'done' || b.status === 'noshow' ? `<button class="btn small black" data-restore="${b.id}">استرجاع</button>` : ''}
+        <button class="btn ghost small" data-rx="${b.id}">روشتة إلكترونية</button></div>`}
     </div>`).join('') : '<p class="muted">لا يوجد أحد في الانتظار.</p>'}`;
   $('#callNext').onclick = async () => {
     const next = waiting[0]; if (!next) return;
@@ -725,6 +739,15 @@ async function renderDoctorHome(keepSearch) {
   app.querySelectorAll('[data-done]').forEach(b => b.onclick = () => finishOne(b.dataset.done, 'done'));
   app.querySelectorAll('[data-noshow]').forEach(b => b.onclick = () => finishOne(b.dataset.noshow, 'noshow'));
   app.querySelectorAll('[data-rx]').forEach(b => b.onclick = () => openPrescription(todays.find(x => x.id === b.dataset.rx)));
+  app.querySelectorAll('[data-restore]').forEach(btn => btn.onclick = async () => {
+    await db.collection('bookings').doc(btn.dataset.restore).update({ status: 'waiting' });
+    toast('أُعيد المريض إلى قائمة الانتظار في دوره الأصلي'); renderDoctorHome();
+  });
+  app.querySelectorAll('[data-call-patient]').forEach(btn => btn.onclick = () => {
+    modal(`<h2 style="text-align:center">هل تريد الاتصال بـ${esc(btn.dataset.callName)}؟<br><span dir="ltr">${esc(btn.dataset.callPatient)}</span></h2>
+      <a class="btn tel" href="tel:${esc(btn.dataset.callPatient)}">نعم، اتصل</a>
+      <button class="btn ghost" onclick="closeModal()">لا، إلغاء</button>`);
+  });
   const cc = $('#completeClinic'); if (cc) cc.onclick = () => renderDoctorSettings(d);
   $('#sendNotifBtn').onclick = () => sendAnnouncement(d, todays, '');
   $('#announceBtn').onclick = () => sendAnnouncement(d, todays, 'الطبيب ' + d.name + ' سيكون متاحاً اليوم');
@@ -943,9 +966,14 @@ async function checkTurnReminders() {
     for (const doc of snap.docs) {
       const b = doc.data();
       const dSnap0 = await db.collection('doctors').doc(b.doctorUid).get().catch(() => null);
-      if (!b.notified3 && dSnap0 && dSnap0.exists && aheadFromCurrent(dSnap0.data(), b.ticket) <= 3) {
-        await doc.ref.update({ notified3: true }).catch(() => {});
-        await notify(state.user.uid, 'اقترب دورك', 'أمامك عدد قليل من المرضى لدى د. ' + b.doctorName + '، استعد للحضور إلى العيادة.', doc.id);
+      if (dSnap0 && dSnap0.exists) {
+        const aheadNow = aheadFromCurrent(dSnap0.data(), b.ticket);
+        if (aheadNow <= 3 && !b['notifiedStep' + aheadNow] && !(aheadNow === 3 && b.notified3)) {
+          const upd = { notified3: true }; upd['notifiedStep' + aheadNow] = true;
+          await doc.ref.update(upd).catch(() => {});
+          await notify(state.user.uid, aheadNow === 0 ? 'حان دورك' : 'اقترب دورك',
+            aheadText(aheadNow) + ' (د. ' + b.doctorName + '، رقمك ' + b.ticket + ')', doc.id);
+        }
       }
       if (b.notified10) continue;
       const dSnap = await db.collection('doctors').doc(b.doctorUid).get();

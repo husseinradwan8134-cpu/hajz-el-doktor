@@ -303,3 +303,7 @@ main{width:100%}
 .chip.on{background:var(--navy);color:#fff;border-color:var(--navy)}
 .live-turn{border-color:#f0a6ba;background:#fffafa}
 .rx-card{margin:10px 0;background:#f6fbff;border-color:#cfe6f5}
+
+.check-btn{width:34px;height:34px;border-radius:50%;border:2px solid #16a34a;background:#eafaf0;color:#16a34a;font-size:19px;font-weight:900;cursor:pointer;vertical-align:-6px;line-height:1}
+.check-btn:active{background:#16a34a;color:#fff}
+.call-btn{width:30px;height:30px;border-radius:50%;border:1.5px solid var(--teal);background:var(--teal-tint);color:var(--teal);font-size:15px;cursor:pointer;vertical-align:-5px;line-height:1}
