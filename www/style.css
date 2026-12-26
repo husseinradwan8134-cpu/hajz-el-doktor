@@ -261,3 +261,24 @@ main{width:100%}
 @media (min-width:700px){
   main{max-width:640px}
 }
+
+/* ---------- v1.0.6: doctor card overflow fix + vibration toggle ---------- */
+.doctors-grid{width:100%;min-width:0}
+.card.doctor-mini{width:100%;max-width:100%;min-width:0;overflow:hidden;box-sizing:border-box}
+.doctor-mini .avatar{flex:0 0 auto}
+.doctor-mini .mini-body{flex:1 1 auto;min-width:0;overflow:hidden}
+.doctor-mini .mini-top{min-width:0}
+.doctor-mini .mini-top .name{min-width:0;overflow-wrap:anywhere}
+.doctor-mini .mini-top .pill{flex:0 0 auto}
+.doctor-mini .mini-spec{max-width:100%}
+.doctor-mini button.btn.small.mini-book{width:auto!important;flex:0 0 auto;min-width:64px;max-width:92px;margin:0;padding:9px 15px;white-space:nowrap}
+.toggle-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0}
+.toggle-row .toggle-label{font-weight:800;color:var(--navy);min-width:0}
+.toggle-row input[type="checkbox"]{width:26px;height:26px;flex:0 0 auto;accent-color:var(--red);cursor:pointer}
+@media (max-width:360px){
+  .doctor-mini{gap:8px;padding:10px 9px}
+  .doctor-mini .avatar{width:42px;height:42px}
+  .doctor-mini .name{font-size:15px}
+  .doctor-mini .pill{font-size:11.5px;padding:1px 7px}
+  .doctor-mini button.btn.small.mini-book{min-width:56px;padding:8px 11px;font-size:14px}
+}

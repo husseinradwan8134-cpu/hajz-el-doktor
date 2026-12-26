@@ -4,7 +4,7 @@ const FIREBASE_CONFIG = {"apiKey": "AIzaSyDStgvHJBTjh2vdNPNYytF414vws2CmAos", "a
 firebase.initializeApp(FIREBASE_CONFIG);
 const auth = firebase.auth();
 const db = firebase.firestore();
-const APP_VERSION = '1.0.5';
+const APP_VERSION = '1.0.6';
 /* حفظ جلسة الدخول على الجهاز صراحةً حتى لا يخرج المستخدم عند إغلاق التطبيق */
 auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
 const L = window.HajzLogic;
@@ -49,6 +49,16 @@ function toast(msg) {
   if (!msg) return;
   const t = $('#toast'); t.textContent = msg; t.hidden = false;
   clearTimeout(t._h); t._h = setTimeout(() => t.hidden = true, 3400);
+}
+
+/* اهتزاز الهاتف عند وصول إشعار جديد (قابل للإيقاف من الإعدادات) */
+function vibrateOnNotification() {
+  try {
+    if (localStorage.getItem('hajz-vibrate') === '0') return;
+    const H = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Haptics;
+    if (H && H.vibrate) { H.vibrate({ duration: 350 }); setTimeout(() => H.vibrate({ duration: 350 }), 500); return; }
+    if (navigator.vibrate) navigator.vibrate([220, 110, 220, 110, 320]);
+  } catch (e) {}
 }
 function modal(html) { if (!html) return; $('#modalCard').innerHTML = html; $('#modal').hidden = false; }
 function closeModal() { $('#modal').hidden = true; $('#modalCard').innerHTML = ''; }
@@ -699,8 +709,17 @@ function clearDay(d) {
 function watchNotifications() {
   state.unsubs.forEach(u => u()); state.unsubs = [];
   if (!state.user) return;
+  let firstSnap = true;
   const un = db.collection('notifications').where('toUid', '==', state.user.uid)
     .onSnapshot(snap => {
+      if (!firstSnap) {
+        const fresh = snap.docChanges().filter(c => c.type === 'added' && !c.doc.data().read);
+        if (fresh.length) {
+          vibrateOnNotification();
+          toast(fresh[0].doc.data().title || 'إشعار جديد');
+        }
+      }
+      firstSnap = false;
       const unread = snap.docs.filter(d => !d.data().read).length;
       state.notifCount = unread;
       const b = $('#notifBadge'); b.hidden = !unread; b.textContent = unread;
@@ -1020,7 +1039,9 @@ async function renderAccount() {
     <div class="card"><b>كل الحسابات على هذا الجهاز (${accounts.length})</b>
       ${accounts.map(a => `<p>${esc(a.name)} — <span dir="ltr">${esc(a.phone)}</span> — ${a.role === 'doctor' ? 'طبيب' : 'مريض'}${a.uid === state.user.uid ? ' · الحساب الحالي' : ''}</p>`).join('') || '<p class="muted">لا توجد حسابات محفوظة.</p>'}
       <p class="muted small">رقم حسابك: ${esc(state.user.uid)}</p>
-      <p class="muted small">إصدار التطبيق: ${APP_VERSION}</p></div>
+      <p class="muted small">إصدار التطبيق: ${APP_VERSION}</p>
+      <div class="toggle-row"><span class="toggle-label">اهتزاز عند وصول إشعار</span>
+      <input type="checkbox" id="vibrateToggle" ${localStorage.getItem('hajz-vibrate') === '0' ? '' : 'checked'} aria-label="اهتزاز عند وصول إشعار"></div></div>
     <button class="btn ghost" id="logoutBtn">تسجيل الخروج</button>
     <button class="btn ghost" id="deleteAccountBtn" style="color:var(--red-dark)">حذف الحساب</button>
     ${state.isAdmin ? '<div id="adminPanel"></div>' : ''}`;
@@ -1057,6 +1078,8 @@ async function renderAccount() {
   };
   const cs = $('#clinicSettings'); if (cs) cs.onclick = async () => renderDoctorSettings((await myDoctorDoc()) || doctorStub());
   $('#switchRole').onclick = () => { localStorage.removeItem('hajz-role'); state.role = ''; renderRoleChoice(); };
+  const vt = $('#vibrateToggle');
+  if (vt) vt.onchange = () => { localStorage.setItem('hajz-vibrate', vt.checked ? '1' : '0'); if (vt.checked) vibrateOnNotification(); toast(vt.checked ? 'تم تشغيل الاهتزاز عند وصول إشعار' : 'تم إيقاف الاهتزاز'); };
   $('#logoutBtn').onclick = async () => { state.view = 'account'; await auth.signOut(); toast('تم تسجيل الخروج'); renderAccount(); };
   $('#deleteAccountBtn').onclick = openDeleteAccount;
   if (state.isAdmin) renderAdmin();
@@ -1122,7 +1145,7 @@ async function registerPush() {
       await db.collection('users').doc(state.user.uid).set(
         { fcmTokens: firebase.firestore.FieldValue.arrayUnion(token.value) }, { merge: true }).catch(() => {});
     });
-    Push.addListener('pushNotificationReceived', n => toast(n.title || 'إشعار جديد'));
+    Push.addListener('pushNotificationReceived', n => { vibrateOnNotification(); toast(n.title || 'إشعار جديد'); });
   } catch (e) { /* web build: in-app notifications only */ }
 }
 
