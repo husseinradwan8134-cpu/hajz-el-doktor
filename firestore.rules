@@ -37,7 +37,7 @@ service cloud.firestore {
                     || (notBanned() && request.auth.uid == uid
                         && request.resource.data.role == resource.data.role
                         && request.resource.data.banned == resource.data.banned);
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() || (signedIn() && request.auth.uid == uid);
     }
 
     // Public doctor directory (name, specialty, clinic, schedule, note, rating).
@@ -52,7 +52,7 @@ service cloud.firestore {
                     || (notBanned()
                         && request.resource.data.diff(resource.data).affectedKeys()
                              .hasOnly(['ratingAvg', 'ratingCount']));
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() || (signedIn() && request.auth.uid == doctorId);
     }
 
     // Per-doctor-per-day ticket counter; only ever increments by 1.

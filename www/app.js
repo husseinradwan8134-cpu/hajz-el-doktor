@@ -263,6 +263,9 @@ async function doLogin(role) {
     if (!L.validPhone(phone)) throw new Error('يجب أن يكون رقم الهاتف المحمول 11 رقماً ويبدأ بـ01.');
     await auth.signInWithEmailAndPassword(L.phoneToEmail(phone), pass);
     await loadProfile();
+    if (state.profile) { state.role = state.profile.role; localStorage.setItem('hajz-role', state.role); }
+    else if (role) { state.role = role; localStorage.setItem('hajz-role', role); }
+    setChrome(true);
     if (banned()) { toast('حسابك محظور، تواصل مع إدارة التطبيق.'); }
     nav('home');
   } catch (e) { $('#authErr').textContent = e.message && !e.code ? e.message : errText(e); }
@@ -817,27 +820,98 @@ function compressPhoto(file) {
     img.onerror = reject; img.src = url;
   });
 }
+function renderNewAccountChoice() {
+  setChrome(true);
+  app.innerHTML = `<h2>إنشاء حساب جديد</h2>
+    <p class="role-question" style="text-align:center">هل الحساب حساب مريض أم طبيب؟</p>
+    <div class="big-choice">
+      <button id="newPatient"><span class="role-icon patient">${ICONS.patient}</span><span class="role-text"><span class="role-label">حساب مريض</span><span class="role-sub">حجز موعد ومتابعة دورك</span></span></button>
+      <button id="newDoctor"><span class="role-icon doctor">${ICONS.stethoscope}</span><span class="role-text"><span class="role-label">حساب طبيب</span><span class="role-sub">إدارة العيادة ومتابعة الحجوزات</span></span></button>
+    </div>
+    <button class="btn ghost" id="backToAccount">رجوع</button>`;
+  $('#newPatient').onclick = () => { state.role = 'patient'; localStorage.setItem('hajz-role', 'patient'); renderAuth('patient', false, null, 'register'); };
+  $('#newDoctor').onclick = () => { state.role = 'doctor'; localStorage.setItem('hajz-role', 'doctor'); renderAuth('doctor', false, null, 'register'); };
+  $('#backToAccount').onclick = () => { state.view = 'account'; renderAccount(); };
+}
+function renderLoginChoice() {
+  setChrome(true);
+  const accounts = deviceAccounts();
+  app.innerHTML = `<h2>تسجيل الدخول إلى حسابك</h2>
+    ${accounts.length ? '<p class="muted">اختر حسابك المحفوظ على هذا الجهاز، أو اكتب رقم هاتفك وكلمة المرور.</p>' +
+      accounts.map((a, i) => `<button class="card account-card" data-account="${i}"><div class="flex">
+        <div class="avatar avatar-fallback">${ICONS.user}</div>
+        <div style="text-align:start"><div class="name">${esc(a.name)}</div>
+        <div class="muted"><span dir="ltr">${esc(a.phone)}</span> · ${a.role === 'doctor' ? 'طبيب' : 'مريض'}</div></div>
+      </div></button>`).join('') : ''}
+    <label>رقم الهاتف المحمول (11 رقماً)</label><input id="fPhone" inputmode="numeric" maxlength="11" placeholder="01xxxxxxxxx">
+    <label>كلمة المرور</label><input id="fPass" type="password" placeholder="كلمة مرور حسابك" autocomplete="current-password">
+    <button class="btn" id="loginBtn2">تسجيل الدخول</button>
+    <button class="btn ghost" id="toNewAccount">ليس لديّ حساب، إنشاء حساب جديد</button>
+    <p class="error" id="authErr"></p>`;
+  app.querySelectorAll('[data-account]').forEach(b => b.onclick = () => {
+    const a = accounts[+b.dataset.account];
+    state.role = a.role; localStorage.setItem('hajz-role', a.role);
+    renderAuth(a.role, false, a);
+  });
+  $('#loginBtn2').onclick = () => doLogin(state.role || 'patient');
+  $('#toNewAccount').onclick = renderNewAccountChoice;
+}
+function openDeleteAccount() {
+  const isGuest = state.user && state.user.isAnonymous;
+  modal(`<h2>حذف الحساب</h2>
+    <p>سيُحذف حسابك نهائياً${state.role === 'doctor' ? '، وستُحذف بيانات عيادتك من قائمة الأطباء' : ''}، ولن تستطيع الدخول بهذا الرقم مرة أخرى إلا بإنشاء حساب جديد. لا يمكن التراجع عن هذا الإجراء.</p>
+    ${isGuest ? '' : '<label>اكتب كلمة المرور للتأكيد</label><input id="delPass" type="password" placeholder="كلمة مرور حسابك" autocomplete="current-password">'}
+    <button class="btn" id="delConfirm">نعم، احذف حسابي نهائياً</button>
+    <button class="btn ghost" onclick="closeModal()">إلغاء</button>
+    <p class="error" id="delErr"></p>`);
+  $('#delConfirm').onclick = async () => {
+    try {
+      const user = state.user, uid = user.uid;
+      if (!isGuest) {
+        const pass = $('#delPass').value;
+        if (!pass) throw new Error('اكتب كلمة المرور للتأكيد.');
+        const phone = (state.profile && state.profile.phone) || (user.email || '').split('@')[0];
+        const cred = firebase.auth.EmailAuthProvider.credential(L.phoneToEmail(phone), pass);
+        await user.reauthenticateWithCredential(cred);
+      }
+      if (state.role === 'doctor') await db.collection('doctors').doc(uid).delete().catch(() => {});
+      await db.collection('users').doc(uid).delete().catch(() => {});
+      await user.delete();
+      localStorage.setItem('hajz-accounts', JSON.stringify(deviceAccounts().filter(a => a.uid !== uid)));
+      state.profile = null; state.isAdmin = false; state.view = 'account';
+      closeModal(); toast('حُذف حسابك نهائياً');
+      renderAccount();
+    } catch (e) {
+      $('#delErr').textContent = e.code === 'auth/requires-recent-login'
+        ? 'اكتب كلمة المرور مرة أخرى للتأكيد ثم اضغط حذف.'
+        : (e.message && !e.code ? e.message : errText(e));
+    }
+  };
+}
 async function renderAccount() {
   const accounts = deviceAccounts();
   if (!state.authReady) { loading(); return; }
   if (!state.user) {
     app.innerHTML = `<h2>حسابي</h2>
-      ${accounts.length ? `<p class="muted">اضغط على حسابك للدخول بكلمة المرور فقط.</p>` + accounts.map((a, i) =>
+      <button class="btn" id="newAccountBtn">إنشاء حساب جديد</button>
+      <button class="btn black" id="loginAccountBtn">تسجيل الدخول إلى حسابك</button>
+      <button class="btn ghost" id="guestBtn3">الدخول كزائر (مريض)</button>
+      ${accounts.length ? `<h3>حسابات على هذا الجهاز (${accounts.length})</h3>
+        <p class="muted">اضغط على حسابك للدخول بكلمة المرور فقط.</p>` + accounts.map((a, i) =>
         `<button class="card account-card" data-account="${i}"><div class="flex">
           <div class="avatar avatar-fallback">${ICONS.user}</div>
           <div style="text-align:start"><div class="name">${esc(a.name)}</div>
           <div class="muted"><span dir="ltr">${esc(a.phone)}</span> · ${a.role === 'doctor' ? 'طبيب' : 'مريض'}</div></div>
         </div></button>`).join('') : ''}
-      ${state.role === 'patient' ? '<button class="btn black" id="guestBtn3">الدخول كزائر</button>' : ''}
-      <button class="btn ${accounts.length ? 'ghost' : ''}" id="authBtn">${state.role === 'doctor' ? 'دخول / تسجيل طبيب' : 'دخول / تسجيل مريض'}</button>
       ${supportButtonsHtml()}`;
+    $('#newAccountBtn').onclick = renderNewAccountChoice;
+    $('#loginAccountBtn').onclick = renderLoginChoice;
+    $('#guestBtn3').onclick = () => { state.role = 'patient'; localStorage.setItem('hajz-role', 'patient'); setChrome(true); guestLogin(); };
     app.querySelectorAll('[data-account]').forEach(b => b.onclick = () => {
       const a = accounts[+b.dataset.account];
       state.role = a.role; localStorage.setItem('hajz-role', a.role); setChrome(true);
       renderAuth(a.role, false, a);
     });
-    const g = $('#guestBtn3'); if (g) g.onclick = guestLogin;
-    $('#authBtn').onclick = () => renderAuth(state.role);
     bindSupportButtons();
     return;
   }
@@ -859,6 +933,7 @@ async function renderAccount() {
       <p class="muted small">إصدار التطبيق: ${APP_VERSION}</p></div>
     <button class="btn ghost" id="switchRole">أنا ${state.role === 'doctor' ? 'مريض ولست طبيباً' : 'طبيب ولست مريضاً'}</button>
     <button class="btn ghost" id="logoutBtn">تسجيل الخروج</button>
+    <button class="btn ghost" id="deleteAccountBtn" style="color:var(--red-dark)">حذف الحساب</button>
     ${state.isAdmin ? '<div id="adminPanel"></div>' : ''}`;
   bindSupportButtons();
   const cv = $('#convert2'); if (cv) cv.onclick = () => renderAuth('patient', true);
@@ -872,7 +947,8 @@ async function renderAccount() {
   };
   const cs = $('#clinicSettings'); if (cs) cs.onclick = async () => renderDoctorSettings((await myDoctorDoc()) || doctorStub());
   $('#switchRole').onclick = () => { localStorage.removeItem('hajz-role'); state.role = ''; renderRoleChoice(); };
-  $('#logoutBtn').onclick = async () => { await auth.signOut(); toast('تم تسجيل الخروج'); };
+  $('#logoutBtn').onclick = async () => { state.view = 'account'; await auth.signOut(); toast('تم تسجيل الخروج'); renderAccount(); };
+  $('#deleteAccountBtn').onclick = openDeleteAccount;
   if (state.isAdmin) renderAdmin();
 }
 async function renderAdmin() {
