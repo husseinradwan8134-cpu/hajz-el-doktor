@@ -307,3 +307,61 @@ main{width:100%}
 .check-btn{width:34px;height:34px;border-radius:50%;border:2px solid #16a34a;background:#eafaf0;color:#16a34a;font-size:19px;font-weight:900;cursor:pointer;vertical-align:-6px;line-height:1}
 .check-btn:active{background:#16a34a;color:#fff}
 .call-btn{width:30px;height:30px;border-radius:50%;border:1.5px solid var(--teal);background:var(--teal-tint);color:var(--teal);font-size:15px;cursor:pointer;vertical-align:-5px;line-height:1}
+
+/* ---------- v1.0.9: drawer, dark mode, assistant, prescriptions ---------- */
+.top-actions{display:flex;gap:8px;flex:none}
+#drawerOverlay{position:fixed;inset:0;background:rgba(15,42,67,.5);z-index:80}
+#drawer{position:fixed;top:0;bottom:0;inset-inline-start:0;width:min(320px,86vw);background:var(--card);z-index:81;box-shadow:var(--shadow-lg);padding:calc(16px + env(safe-area-inset-top)) 16px 20px;overflow:auto;animation:drawerIn .22s ease}
+@keyframes drawerIn{from{transform:translateX(24px);opacity:.4}to{transform:none;opacity:1}}
+[dir="ltr"] #drawer{animation-name:drawerInL}
+@keyframes drawerInL{from{transform:translateX(-24px);opacity:.4}to{transform:none;opacity:1}}
+.drawer-head{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.drawer-head .name{font-size:18px;font-weight:800;color:var(--navy)}
+.drawer-item{display:flex;align-items:center;gap:11px;width:100%;padding:13px 12px;margin:5px 0;background:none;border:1px solid transparent;border-radius:13px;font-size:16px;font-weight:700;color:var(--ink);cursor:pointer;text-align:start}
+.drawer-item .ic{color:var(--teal)}
+.drawer-item:active,.drawer-item:hover{background:var(--red-tint);border-color:#fbdce5}
+.drawer-item.danger{color:var(--red-dark)}.drawer-item.danger .ic{color:var(--red)}
+.drawer-sep{border-top:1px solid var(--border);margin:12px 0}
+.drawer-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;font-weight:700}
+.drawer-row select{width:auto;padding:9px 10px;font-size:15px}
+.drawer-row input[type="checkbox"]{width:26px;height:26px;accent-color:var(--red)}
+.collapse-head{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;background:none;border:0;padding:4px 0;font:inherit;font-weight:800;color:var(--navy);font-size:17px;cursor:pointer;text-align:start}
+.collapse-head .chev{transition:transform .2s;font-size:20px;color:var(--muted)}
+.collapse-head.open .chev{transform:rotate(180deg)}
+.rx-sent{color:#15803d;font-weight:700;font-size:13.5px;margin-top:4px}
+.chat-row{display:flex;align-items:center;gap:12px;width:100%;text-align:start;font:inherit;cursor:pointer}
+.chat-row .avatar{width:52px;height:52px}
+.chat-bubble{max-width:88%;padding:12px 14px;border-radius:16px;margin:8px 0;line-height:1.65;white-space:pre-wrap;word-break:break-word}
+.chat-bubble.me{background:var(--red);color:#fff;margin-inline-start:auto;border-end-end-radius:5px}
+.chat-bubble.them{background:var(--card);border:1px solid var(--border);margin-inline-end:auto;border-end-start-radius:5px;box-shadow:var(--shadow)}
+.chat-date{font-size:12px;opacity:.75;margin-top:6px}
+.assistant-wrap{display:flex;flex-direction:column;min-height:calc(100dvh - 210px)}
+.assistant-msgs{flex:1}
+.assistant-input{display:flex;gap:8px;position:sticky;bottom:calc(82px + env(safe-area-inset-bottom));background:var(--bg);padding:10px 0 4px}
+.assistant-input input{flex:1;min-width:0}
+.assistant-input .btn{width:auto;margin-top:0;padding:12px 20px}
+#bottomNav button{font-size:11.5px}
+.nav-label{white-space:normal;text-align:center}
+
+/* night mode */
+html[data-theme="dark"]{
+  --ink:#e8eef7;--muted:#9db0c6;--border:#263650;--border-strong:#38506f;
+  --bg:#0b1524;--card:#14233a;--navy:#dbe7f5;--red-tint:#3a1622;--teal:#38b6d3;--teal-tint:#10303d;
+  --shadow:0 2px 10px rgba(0,0,0,.35);--shadow-lg:0 14px 36px rgba(0,0,0,.55);
+}
+html[data-theme="dark"] body{background:var(--bg);color:var(--ink)}
+html[data-theme="dark"] #topbar,html[data-theme="dark"] #searchBar,html[data-theme="dark"] #bottomNav{background:rgba(11,21,36,.97)}
+html[data-theme="dark"] #splash{background:#0b1524}
+html[data-theme="dark"] .logo-heart{background:#1a2a44;border-color:#2c4162}
+html[data-theme="dark"] input,html[data-theme="dark"] select,html[data-theme="dark"] textarea{background:#0f1e33;color:var(--ink)}
+html[data-theme="dark"] .btn.ghost,html[data-theme="dark"] .icon-btn,html[data-theme="dark"] .chip,html[data-theme="dark"] .days button{background:#14233a;color:var(--ink)}
+html[data-theme="dark"] .btn.black{background:#1d3a5f}
+html[data-theme="dark"] #modalCard{background:#14233a}
+html[data-theme="dark"] .ticket{background:#1a2438;border-color:#7f2b42}
+html[data-theme="dark"] .live-turn{background:#1a2438}
+html[data-theme="dark"] .rx-card{background:#10283a;border-color:#1f4a63}
+html[data-theme="dark"] .pill.grey{background:#22344f;color:#c4d3e6}
+html[data-theme="dark"] .avatar{background:#22344f}
+html[data-theme="dark"] .role-icon.doctor{background:#1d3a5f}
+html[data-theme="dark"] .error{background:#33121e;border-color:#5c2133}
+html[data-theme="dark"] .check-btn{background:#0f2c1c}

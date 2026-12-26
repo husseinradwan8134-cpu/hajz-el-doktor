@@ -4,8 +4,8 @@ const FIREBASE_CONFIG = {"apiKey": "AIzaSyDStgvHJBTjh2vdNPNYytF414vws2CmAos", "a
 firebase.initializeApp(FIREBASE_CONFIG);
 const auth = firebase.auth();
 const db = firebase.firestore();
-const APP_VERSION = '1.0.8';
-const APP_VERSION_CODE = 9;
+const APP_VERSION = '1.0.9';
+const APP_VERSION_CODE = 10;
 const UPDATE_URL = 'https://husseinradwan8134-cpu.github.io/hajz-el-doktor/version.json';
 /* حفظ جلسة الدخول على الجهاز صراحةً حتى لا يخرج المستخدم عند إغلاق التطبيق */
 auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
@@ -47,6 +47,9 @@ let state = {
   view: 'home', searchQ: '', doctors: [], unsubs: [], notifCount: 0, selectedDoctor: null, authReady: false
 };
 
+/* الوضع الليلي */
+function applyTheme(){document.documentElement.dataset.theme=localStorage.getItem('hajz-theme')==='dark'?'dark':'light';}
+applyTheme();
 function toast(msg) {
   if (!msg) return;
   const t = $('#toast'); t.textContent = msg; t.hidden = false;
@@ -462,6 +465,8 @@ function doctorFieldsHtml(d) {
   return `<label>التخصص</label><input id="fSpecialty" value="${esc(d.specialty || '')}" placeholder="أمراض باطنية، طب أطفال، طب أسنان…">
   <label>اسم العيادة</label><input id="fClinic" value="${esc(d.clinic || '')}">
   <label>عنوان العيادة</label><input id="fAddress" value="${esc(d.address || '')}">
+  <div class="row"><div><label>خط العرض (اختياري)</label><input id="fLat" dir="ltr" inputmode="decimal" value="${esc(d.lat ?? '')}" placeholder="30.0444"></div>
+  <div><label>خط الطول (اختياري)</label><input id="fLng" dir="ltr" inputmode="decimal" value="${esc(d.lng ?? '')}" placeholder="31.2357"></div></div>
   <label>رابط موقع العيادة على الخرائط (اختياري)</label><input id="fLocationLink" dir="ltr" value="${esc(d.locationLink || '')}" placeholder="https://maps.google.com/…">
   <label>أيام العمل (اتركها فارغة للأسبوع كله)</label>
   <div class="days" id="dayPicker">${L.DAY_NAMES.map((n, i) =>
@@ -488,7 +493,7 @@ function readDoctorFields() {
   }
   return Object.assign(prices, {
     specialty: $('#fSpecialty').value.trim(), clinic: $('#fClinic').value.trim(),
-    address: $('#fAddress').value.trim(), locationLink: $('#fLocationLink').value.trim(), workingDays: days,
+    address: $('#fAddress').value.trim(), lat: parseFloat($('#fLat').value) || null, lng: parseFloat($('#fLng').value) || null, locationLink: $('#fLocationLink').value.trim(), workingDays: days,
     openTime: $('#fOpen').value || '17:00', arrivalTime: $('#fArrival').value || '18:00',
     minutesPerPatient: Math.max(1, +$('#fMinutes').value || 15)
   });
@@ -671,6 +676,10 @@ async function renderDoctorHome(keepSearch) {
   const todays = all.filter(b => b.date === today).sort((a, b) => a.ticket - b.ticket);
   const waiting = todays.filter(b => b.status === 'waiting');
   const upcoming = all.filter(b => b.date > today && b.status === 'waiting').sort((a, b) => a.date.localeCompare(b.date));
+  const rxSnap = await db.collection('prescriptions').where('doctorUid', '==', d.uid).get().catch(() => null);
+  const rxLatest = {};
+  if (rxSnap) rxSnap.docs.forEach(x => { const r = x.data(); const dt = r.sentDate || '';
+    if (!rxLatest[r.patientUid] || dt > rxLatest[r.patientUid]) rxLatest[r.patientUid] = dt; });
   const shown = L.searchPatients(todays, state.searchQ).slice().sort((x, y) => {
     const rank = s => (s === 'waiting' || s === 'called') ? 0 : 1;
     return rank(x.status) - rank(y.status) || x.ticket - y.ticket;
@@ -683,13 +692,8 @@ async function renderDoctorHome(keepSearch) {
     <div class="actions-grid">
       <button class="action-btn primary" id="sendNotifBtn">${ICONS.bell}<span>إرسال إشعار إلى الحاجزين</span></button>
       <button class="action-btn" id="announceBtn">${ICONS.megaphone}<span>أنا متاح اليوم</span></button>
-      <button class="action-btn" id="walkinBtn">${ICONS.plus}<span>إضافة حجز من العيادة</span></button>
-      <button class="action-btn" id="editSchedule">${ICONS.edit}<span>تعديل مواعيد العيادة</span></button>
-      <button class="action-btn" id="preNoteBtn">${ICONS.note}<span>ملاحظة قبل الحجز</span></button>
       <button class="action-btn" id="toggleOpen">${ICONS.lock}<span>${d.isOpen === false ? 'فتح الحجز' : 'إغلاق الحجز'}</span></button>
       <button class="action-btn" id="doctorSearchBtn">${ICONS.search}<span>البحث عن مريض</span></button>
-      <button class="action-btn" id="browseDoctorsBtn">${ICONS.doctors}<span>تصفح الأطباء</span></button>
-      <button class="action-btn danger" id="clearDayBtn">${ICONS.trash}<span>مسح حجوزات اليوم</span></button>
     </div>
     ${upcoming.length ? `<div class="card meta-card">${ICONS.calendar}<span>لديك حجوزات قادمة: ${upcoming.length}، أولها بتاريخ ${esc(upcoming[0].date)} باسم ${esc(upcoming[0].patientName)}</span></div>` : ''}
     <div class="stats">
@@ -704,7 +708,7 @@ async function renderDoctorHome(keepSearch) {
     <h3>حجوزات اليوم بالترتيب (${todays.length}) — المنتظرون ${waiting.length}</h3>
     ${shown.length ? shown.map(b => `<div class="card flex"><div style="flex:1">
       <div class="name">${b.status === 'waiting' || b.status === 'called' ? `<button class="check-btn" data-done="${b.id}" aria-label="انتهى المريض وغادر" title="انتهى وغادر">✓</button> ` : ''}${b.ticket}. ${esc(b.patientName)}${b.isFamily ? ' <span class="pill grey">حجز عائلي' + (b.relation ? ' · ' + esc(b.relation) : '') + '</span>' : ''}</div>
-      <div class="muted"><span dir="ltr">${esc(b.patientPhone)}</span> <button class="call-btn" data-call-patient="${esc(b.patientPhone)}" data-call-name="${esc(b.patientName)}" aria-label="اتصال بالمريض">☎</button>${b.patientAltPhone ? ' · بديل <span dir="ltr">' + esc(b.patientAltPhone) + '</span> <button class="call-btn" data-call-patient="' + esc(b.patientAltPhone) + '" data-call-name="' + esc(b.patientName) + '" aria-label="اتصال بالرقم البديل">☎</button>' : ''} · ${esc({ waiting: 'في الانتظار', called: 'دوره الآن', done: 'تم الكشف', noshow: 'لم يحضر', cancelled: 'أُلغي' }[b.status] || b.status)} · نحو ${esc(L.fmtTime(L.approxMinutes(d, b.ticket)))}${b.visitType ? ' · ' + esc(L.visitLabel(b.visitType)) + (b.visitPrice != null ? ' ' + esc(L.fmtPrice(b.visitPrice)) : '') : ''}</div></div>
+      <div class="muted"><span dir="ltr">${esc(b.patientPhone)}</span> <button class="call-btn" data-call-patient="${esc(b.patientPhone)}" data-call-name="${esc(b.patientName)}" aria-label="اتصال بالمريض">☎</button>${b.patientAltPhone ? ' · بديل <span dir="ltr">' + esc(b.patientAltPhone) + '</span> <button class="call-btn" data-call-patient="' + esc(b.patientAltPhone) + '" data-call-name="' + esc(b.patientName) + '" aria-label="اتصال بالرقم البديل">☎</button>' : ''} · ${esc({ waiting: 'في الانتظار', called: 'دوره الآن', done: 'تم الكشف', noshow: 'لم يحضر', cancelled: 'أُلغي' }[b.status] || b.status)} · نحو ${esc(L.fmtTime(L.approxMinutes(d, b.ticket)))}${b.visitType ? ' · ' + esc(L.visitLabel(b.visitType)) + (b.visitPrice != null ? ' ' + esc(L.fmtPrice(b.visitPrice)) : '') : ''}</div>${rxLatest[b.patientUid] ? '<div class="rx-sent">تم إرسال روشتة إلكترونية بتاريخ ' + esc(rxLatest[b.patientUid]) + '</div>' : ''}</div>
       ${b.status === 'waiting' || b.status === 'called' ? `<div class="patient-actions">
         <button class="btn small" data-summon="${b.id}">${ICONS.bell} استدعاء${b.summonCount ? ' (' + b.summonCount + ')' : ''}</button>
         <button class="btn small black" data-done="${b.id}">انتهى</button>
@@ -751,13 +755,8 @@ async function renderDoctorHome(keepSearch) {
   const cc = $('#completeClinic'); if (cc) cc.onclick = () => renderDoctorSettings(d);
   $('#sendNotifBtn').onclick = () => sendAnnouncement(d, todays, '');
   $('#announceBtn').onclick = () => sendAnnouncement(d, todays, 'الطبيب ' + d.name + ' سيكون متاحاً اليوم');
-  $('#editSchedule').onclick = () => renderDoctorSettings(d);
-  $('#preNoteBtn').onclick = () => editPreBookingNote(d);
-  $('#walkinBtn').onclick = () => walkin(d, today);
   $('#toggleOpen').onclick = () => toggleOpen(d);
   $('#doctorSearchBtn').onclick = openSearch;
-  $('#clearDayBtn').onclick = () => clearDay(d);
-  $('#browseDoctorsBtn').onclick = () => { state.view = 'doctors'; state.searchQ = ''; $('#searchInput').value = ''; render(); };
 }
 
 /* الروشتة الإلكترونية: الطبيب يكتبها وتصل إلى المريض في سجل حجوزاته */
@@ -776,10 +775,10 @@ function openPrescription(b) {
       await db.collection('prescriptions').add({
         bookingId: b.id, patientUid: b.patientUid, doctorUid: state.user.uid,
         doctorName: state.profile ? state.profile.name : b.doctorName,
-        patientName: b.patientName, text, createdAt: nowTs()
+        patientName: b.patientName, patientPhone: b.patientPhone || '', text, sentDate: L.dateKey(new Date()), createdAt: nowTs()
       });
-      await notify(b.patientUid, 'روشتة إلكترونية جديدة', 'أرسل إليك د. ' + b.doctorName + ' روشتة إلكترونية، تجدها في سجل حجوزاتك.', b.id);
-      closeModal(); toast('أُرسلت الروشتة إلى المريض');
+      await notify(b.patientUid, 'روشتة إلكترونية جديدة', 'أرسل إليك د. ' + b.doctorName + ' روشتة إلكترونية، تجدها في خانة الروشتة الإلكترونية.', b.id);
+      closeModal(); toast('أُرسلت الروشتة إلى المريض'); if (b._onSent) b._onSent(); else if (state.view==='home') renderDoctorHome(true);
     } catch (e) { $('#rxErr').textContent = e.message && !e.code ? e.message : errText(e); }
   };
 }
@@ -1128,7 +1127,6 @@ function supportButtonsHtml() {
   return `<h3>الدعم والتقييم</h3>
     <div class="actions-grid">
       <button class="action-btn" id="supportBtn">${ICONS.support}<span>الدعم الفني</span></button>
-      <button class="action-btn" id="appRateBtn">${ICONS.star}<span>قيّم التطبيق</span></button>
     </div>`;
 }
 function bindSupportButtons() {
@@ -1261,16 +1259,17 @@ async function renderAccount() {
       <input type="file" id="photoCamera" accept="image/*" capture="environment" hidden>
       <input type="file" id="photoGallery" accept="image/*" hidden>
     </div>
-    ${state.role === 'doctor' && p ? '<button class="btn ghost" id="clinicSettings">تعديل مواعيد العيادة وإعداداتها</button>' : ''}
+    ${state.role === 'doctor' && p ? '<button class="btn ghost" id="clinicSettings">تعديل مواعيد العيادة</button><button class="btn ghost" id="rxInboxBtn">روشتات المرضى</button>' : ''}
     ${supportButtonsHtml()}
     <h3>الإعدادات</h3>
-    <div class="card"><b>كل الحسابات على هذا الجهاز (${accounts.length})</b>
+    <div class="card"><button class="collapse-head" id="settingsToggle" aria-expanded="false"><span>تفاصيل الإعدادات</span><span class="chev">⌄</span></button>
+    <div id="settingsDetails" hidden><b>كل الحسابات على هذا الجهاز (${accounts.length})</b>
       ${accounts.map(a => `<p>${esc(a.name)} — <span dir="ltr">${esc(a.phone)}</span> — ${a.role === 'doctor' ? 'طبيب' : 'مريض'}${a.uid === state.user.uid ? ' · الحساب الحالي' : ''}</p>`).join('') || '<p class="muted">لا توجد حسابات محفوظة.</p>'}
       <p class="muted small">رقم حسابك: ${esc(state.user.uid)}</p>
       <p class="muted small">إصدار التطبيق: ${APP_VERSION}</p>
       <button class="btn ghost small" id="checkUpdateBtn">التحقق من التحديثات (الإصدار الحالي ${APP_VERSION})</button>
       <div class="toggle-row"><span class="toggle-label">اهتزاز عند وصول إشعار</span>
-      <input type="checkbox" id="vibrateToggle" ${localStorage.getItem('hajz-vibrate') === '0' ? '' : 'checked'} aria-label="اهتزاز عند وصول إشعار"></div></div>
+      <input type="checkbox" id="vibrateToggle" ${localStorage.getItem('hajz-vibrate') === '0' ? '' : 'checked'} aria-label="اهتزاز عند وصول إشعار"></div></div></div>
     <button class="btn ghost" id="logoutBtn">تسجيل الخروج</button>
     <button class="btn ghost" id="deleteAccountBtn" style="color:var(--red-dark)">حذف الحساب</button>
     ${state.isAdmin ? '<div id="adminPanel"></div>' : ''}`;
@@ -1305,6 +1304,10 @@ async function renderAccount() {
       closeModal(); await loadProfile(); toast('حُذفت صورتك'); renderAccount();
     };
   };
+  const st = $('#settingsToggle');
+  if (st) st.onclick = () => { const det = $('#settingsDetails'); det.hidden = !det.hidden;
+    st.classList.toggle('open', !det.hidden); st.setAttribute('aria-expanded', String(!det.hidden)); };
+  const rxb = $('#rxInboxBtn'); if (rxb) rxb.onclick = () => { state.view = 'rxInbox'; render(); };
   const cs = $('#clinicSettings'); if (cs) cs.onclick = async () => renderDoctorSettings((await myDoctorDoc()) || doctorStub());
   $('#switchRole').onclick = openAccountSwitcher;
   const cu = $('#checkUpdateBtn'); if (cu) cu.onclick = () => checkForUpdates(true);
@@ -1417,12 +1420,262 @@ async function registerPush() {
 /* ---------- router ---------- */
 function render(keepSearch) {
   if (!state.role) return renderRoleChoice();
+  const rxBtn = $('#rxNavBtn'); if (rxBtn) rxBtn.hidden = state.role === 'doctor';
   $('#topTitle').textContent = state.view === 'doctors' ? 'الأطباء'
+    : state.view === 'prescriptions' ? 'الروشتة الإلكترونية'
+    : state.view === 'assistant' ? 'المساعد الذكي'
+    : state.view === 'rxInbox' ? 'روشتات المرضى'
     : state.role === 'doctor' ? 'لوحة تحكم الطبيب' : 'حجز الدكتور';
   if (state.view === 'notifications') return renderNotifications();
   if (state.view === 'history') return renderHistory();
   if (state.view === 'emergency') return renderEmergency();
   if (state.view === 'account') return renderAccount();
+  if (state.view === 'prescriptions') return renderPatientPrescriptions();
+  if (state.view === 'rxInbox') return renderDoctorRxInbox();
+  if (state.view === 'assistant') return renderAssistant();
   if (state.view === 'doctors') return renderPatientHome(keepSearch);
   return state.role === 'doctor' ? renderDoctorHome(keepSearch) : renderPatientHome(keepSearch);
+}
+
+/* ---------- v1.0.9: القائمة الجانبية ---------- */
+function closeDrawer(){ $('#drawer').hidden = true; $('#drawerOverlay').hidden = true; }
+async function openDrawer(){
+  const isDoctor = state.role === 'doctor' && state.profile && state.profile.role === 'doctor';
+  const dark = localStorage.getItem('hajz-theme') === 'dark';
+  const lang = window.HajzI18n ? window.HajzI18n.lang : 'ar';
+  $('#drawer').innerHTML = `
+    <div class="drawer-head">
+      <svg class="brand-logo" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 84C20 62 8 44 8 29 8 15 19 6 31 6c8 0 15 4 19 11 4-7 11-11 19-11 12 0 23 9 23 23 0 15-12 33-42 55z" fill="#e11d48"/><polyline class="heart-ecg" points="18,48 38,48 45,34 55,62 61,48 82,48" fill="none" stroke="#111111" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/></svg>
+      <span class="name">حجز الدكتور</span>
+      <button class="icon-btn" id="drawerClose" style="margin-inline-start:auto" aria-label="إغلاق">✕</button>
+    </div>
+    <button class="drawer-item" data-drawer="assistant">${ICONS.megaphone}<span>المساعد الذكي</span></button>
+    ${isDoctor ? `
+    <button class="drawer-item" data-drawer="walkin">${ICONS.plus}<span>إضافة حجز من العيادة</span></button>
+    <button class="drawer-item" data-drawer="browse">${ICONS.doctors}<span>تصفح الأطباء</span></button>
+    <button class="drawer-item" data-drawer="prenote">${ICONS.note}<span>ملاحظة قبل الحجز</span></button>
+    <button class="drawer-item" data-drawer="rxinbox">${ICONS.note}<span>روشتات المرضى</span></button>
+    <button class="drawer-item danger" data-drawer="clearday">${ICONS.trash}<span>مسح حجوزات اليوم</span></button>` : `
+    <button class="drawer-item" data-drawer="browse">${ICONS.doctors}<span>تصفح الأطباء</span></button>
+    <button class="drawer-item" data-drawer="rx">${ICONS.note}<span>الروشتة الإلكترونية</span></button>`}
+    <div class="drawer-sep"></div>
+    <button class="drawer-item" data-drawer="rate">${ICONS.star}<span>قيّم التطبيق</span></button>
+    <button class="drawer-item" data-drawer="support">${ICONS.support}<span>الدعم الفني</span></button>
+    <div class="drawer-sep"></div>
+    <div class="drawer-row"><span>اللغة</span>
+      <select id="langSelect" aria-label="اللغة">
+        <option value="ar" ${lang==='ar'?'selected':''}>العربية</option>
+        <option value="en" ${lang==='en'?'selected':''}>English</option>
+        <option value="ru" ${lang==='ru'?'selected':''}>Русский</option>
+        <option value="es" ${lang==='es'?'selected':''}>Español</option>
+      </select></div>
+    <div class="drawer-row"><span>الوضع الليلي</span>
+      <input type="checkbox" id="themeToggle" ${dark?'checked':''} aria-label="الوضع الليلي"></div>`;
+  $('#drawer').hidden = false; $('#drawerOverlay').hidden = false;
+  if (window.HajzI18n) window.HajzI18n.apply($('#drawer'));
+  $('#drawerClose').onclick = closeDrawer;
+  $('#themeToggle').onchange = e => {
+    localStorage.setItem('hajz-theme', e.target.checked ? 'dark' : 'light'); applyTheme();
+  };
+  $('#langSelect').onchange = e => {
+    if (window.HajzI18n) window.HajzI18n.set(e.target.value);
+    closeDrawer(); render(true);
+    // إعادة ترجمة القائمة السفلية والهيدر بعد تغيير اللغة
+    setTimeout(() => { if (window.HajzI18n && e.target.value !== 'ar') window.HajzI18n.apply(document.body); }, 60);
+    if (e.target.value === 'ar') setTimeout(() => render(true), 60);
+  };
+  $('#drawer').querySelectorAll('[data-drawer]').forEach(b => b.onclick = async () => {
+    const act = b.dataset.drawer; closeDrawer();
+    if (act === 'assistant') { state.view = 'assistant'; return render(); }
+    if (act === 'rate') return openAppRating();
+    if (act === 'support') return openSupport();
+    if (act === 'rx') return nav('prescriptions');
+    if (act === 'rxinbox') { state.view = 'rxInbox'; return render(); }
+    if (act === 'browse') { state.view = 'doctors'; state.searchQ = ''; $('#searchInput').value = ''; return render(); }
+    // إجراءات الطبيب تحتاج بيانات العيادة
+    const d = await myDoctorDoc().catch(() => null);
+    if (!d) { toast('أكمل بيانات عيادتك أولاً'); return nav('home'); }
+    if (act === 'walkin') return walkin(d, L.dateKey(new Date()));
+    if (act === 'prenote') return editPreBookingNote(d);
+    if (act === 'clearday') return clearDay(d);
+  });
+}
+$('#menuBtn').addEventListener('click', openDrawer);
+$('#drawerOverlay').addEventListener('click', closeDrawer);
+
+/* ---------- خانة الروشتة الإلكترونية للمريض ---------- */
+function rxDate(r){
+  if (r.sentDate) return r.sentDate;
+  if (r.createdAt && r.createdAt.seconds) return L.dateKey(new Date(r.createdAt.seconds * 1000));
+  return '';
+}
+async function renderPatientPrescriptions(){
+  if (!state.user) { app.innerHTML = '<h2>الروشتة الإلكترونية</h2><p class="muted">سجّل الدخول أولاً لعرض روشتاتك.</p>'; return; }
+  app.innerHTML = '<h2>الروشتة الإلكترونية</h2><p class="muted">جارٍ جلب روشتاتك…</p>';
+  const snap = await db.collection('prescriptions').where('patientUid', '==', state.user.uid).get().catch(() => null);
+  const rows = snap ? snap.docs.map(d => Object.assign({ id: d.id }, d.data()))
+    .sort((a, b) => rxDate(b).localeCompare(rxDate(a))) : [];
+  app.innerHTML = '<h2>الروشتة الإلكترونية</h2>' + (rows.length ? rows.map(r => `
+    <div class="card rx-card"><div class="name">د. ${esc(r.doctorName)}</div>
+    <p class="muted small">تم إرسال روشتة إلكترونية بتاريخ ${esc(rxDate(r))}</p>
+    <p style="white-space:pre-wrap">${esc(r.text)}</p></div>`).join('')
+    : '<p class="muted">لا توجد روشتات بعد. عندما يرسل إليك الطبيب روشتة إلكترونية ستظهر هنا.</p>');
+}
+
+/* ---------- صندوق روشتات الطبيب (على طريقة محادثات واتساب) ---------- */
+async function renderDoctorRxInbox(){
+  if (!state.user || !state.profile || state.profile.role !== 'doctor') return renderAuth('doctor');
+  app.innerHTML = '<h2>روشتات المرضى</h2><p class="muted">جارٍ جلب الروشتات…</p>';
+  const [rxSnap, bkSnap] = await Promise.all([
+    db.collection('prescriptions').where('doctorUid', '==', state.user.uid).get().catch(() => null),
+    db.collection('bookings').where('doctorUid', '==', state.user.uid).get().catch(() => null)
+  ]);
+  const rx = rxSnap ? rxSnap.docs.map(d => Object.assign({ id: d.id }, d.data())) : [];
+  const bookings = bkSnap ? bkSnap.docs.map(d => Object.assign({ id: d.id }, d.data())) : [];
+  const byPatient = {};
+  bookings.forEach(b => {
+    if (!byPatient[b.patientUid]) byPatient[b.patientUid] = { uid: b.patientUid, name: b.patientName, phone: b.patientPhone, booking: b, rx: [] };
+    if (b.date >= byPatient[b.patientUid].booking.date) byPatient[b.patientUid].booking = b;
+  });
+  rx.forEach(r => {
+    if (!byPatient[r.patientUid]) byPatient[r.patientUid] = { uid: r.patientUid, name: r.patientName, phone: r.patientPhone || '', booking: null, rx: [] };
+    byPatient[r.patientUid].rx.push(r);
+  });
+  const patients = Object.values(byPatient).sort((a, b) => {
+    const la = a.rx.length ? rxDate(a.rx[a.rx.length - 1]) : '', lb = b.rx.length ? rxDate(b.rx[b.rx.length - 1]) : '';
+    return lb.localeCompare(la);
+  });
+  state.rxPatients = patients;
+  app.innerHTML = '<h2>روشتات المرضى</h2>' + (patients.length ? patients.map((pt, i) => {
+    const last = pt.rx.slice().sort((a, b) => rxDate(a).localeCompare(rxDate(b))).pop();
+    return `<button class="card chat-row" data-rx-patient="${i}">
+      <span class="avatar avatar-fallback">${ICONS.user}</span>
+      <span style="flex:1;min-width:0"><span class="name">${esc(pt.name)}</span>
+      <span class="muted" style="display:block"><span dir="ltr">${esc(pt.phone || '')}</span>${last ? ' · تم إرسال روشتة إلكترونية بتاريخ ' + esc(rxDate(last)) : ''}</span></span>
+      <span class="chev" style="color:var(--muted);font-size:22px">‹</span></button>`;
+  }).join('') : '<p class="muted">لا توجد روشتات بعد.</p>');
+  app.querySelectorAll('[data-rx-patient]').forEach(b => b.onclick = () => openRxChat(patients[+b.dataset.rxPatient]));
+}
+function openRxChat(pt){
+  if (!pt) return;
+  const msgs = pt.rx.slice().sort((a, b) => rxDate(a).localeCompare(rxDate(b)));
+  app.innerHTML = `<h2>${esc(pt.name)}</h2>
+    <p class="muted"><span dir="ltr">${esc(pt.phone || '')}</span></p>
+    ${msgs.length ? msgs.map(r => `<div class="chat-bubble me" data-no-i18n>${esc(r.text)}<div class="chat-date">روشتة إلكترونية · ${esc(rxDate(r))}</div></div>`).join('')
+      : '<p class="muted">لا توجد روشتات مرسلة إلى هذا المريض بعد.</p>'}
+    <button class="btn" id="rxSendNew">إرسال روشتة جديدة</button>
+    <button class="btn ghost" id="rxBack">رجوع</button>`;
+  $('#rxBack').onclick = () => renderDoctorRxInbox();
+  $('#rxSendNew').onclick = () => {
+    const b = pt.booking || { id: '', patientUid: pt.uid, patientName: pt.name, patientPhone: pt.phone, doctorName: state.profile.name, ticket: '—', date: L.dateKey(new Date()) };
+    b._onSent = () => renderDoctorRxInbox();
+    openPrescription(b);
+  };
+}
+
+/* ---------- المساعد الذكي (محلي: بحث أطباء + مساعدة استخدام، نطاق صارم) ---------- */
+const ASSISTANT_TEXT = {
+  ar: { hello:'مرحباً، أنا المساعد الذكي في «حجز الدكتور». أساعدك في البحث عن أقرب طبيب متاح وفي شرح استخدام التطبيق. جرّب: «ابحث لي عن أقرب دكتور أطفال في القاهرة».',
+    maker:'المطور هو حسين رضوان.', refusal:'آسف، لا أستطيع الإجابة عن هذا السؤال. أنا هنا فقط لمساعدتك في البحث عن الأطباء واستخدام التطبيق.',
+    found:'إليك أقرب الأطباء المتاحين على التطبيق:', none:'لم أجد طبيباً مطابقاً على التطبيق بعد. جرّب تخصصاً أو مدينة أخرى، أو تصفح قائمة الأطباء من الرئيسية.',
+    available:'متاح اليوم', closed:'مغلق اليوم', km:'كم', book:'احجز', away:'يبعد نحو' },
+  en: { hello:'Hello, I am the smart assistant in Doctor Booking. I help you find the nearest available doctor and explain how to use the app. Try: “Find the nearest pediatrician in Cairo”.',
+    maker:'The developer is Hussein Radwan.', refusal:'Sorry, I cannot answer that question. I am here only to help you find doctors and use the app.',
+    found:'Here are the nearest available doctors on the app:', none:'I could not find a matching doctor on the app yet. Try another specialty or city, or browse the doctors list.',
+    available:'Available today', closed:'Closed today', km:'km', book:'Book', away:'about' },
+  ru: { hello:'Здравствуйте, я умный помощник в приложении «Запись к врачу». Помогу найти ближайшего доступного врача и объясню, как пользоваться приложением.',
+    maker:'Разработчик — Хусейн Радван.', refusal:'Извините, я не могу ответить на этот вопрос. Я здесь только для поиска врачей и помощи с приложением.',
+    found:'Вот ближайшие доступные врачи в приложении:', none:'Подходящий врач в приложении пока не найден. Попробуйте другую специальность или город.',
+    available:'Доступен сегодня', closed:'Сегодня закрыто', km:'км', book:'Записаться', away:'примерно' },
+  es: { hello:'Hola, soy el asistente inteligente de Reserva de médico. Te ayudo a encontrar el médico disponible más cercano y a usar la app.',
+    maker:'El desarrollador es Hussein Radwan.', refusal:'Lo siento, no puedo responder a eso. Solo estoy aquí para ayudarte a buscar médicos y usar la app.',
+    found:'Estos son los médicos disponibles más cercanos en la app:', none:'Aún no encontré un médico que coincida en la app. Prueba otra especialidad o ciudad.',
+    available:'Disponible hoy', closed:'Cerrado hoy', km:'km', book:'Reservar', away:'a unos' }
+};
+const ASSISTANT_HELP = {
+  ar: { book:'للحجز: من الرئيسية اختر الطبيب، اضغط «احجز»، اكتب اسم المريض ثلاثياً ورقم الهاتف ورقماً بديلاً، اختر نوع الزيارة واليوم، ثم «تأكيد الحجز». ستصلك تذكرة برقم دورك ورمز الحجز، وتنبيهات قبل دورك.',
+    cancel:'لإلغاء حجز: افتح «سجل الحجوزات»، اضغط «إلغاء الحجز» بجانب حجزك، واكتب السبب إن أردت، ثم أكّد. سيصل إشعار إلى الطبيب فوراً.',
+    prescription:'روشتتك الإلكترونية تجدها في خانة «الروشتة الإلكترونية» في القائمة السفلية، وتصلك إشعارات عند إرسال روشتة جديدة إليك.',
+    account:'لإنشاء حساب: اضغط «حسابي» ثم «إنشاء حساب جديد» واختر حساب مريض أو طبيب. وللدخول بحسابك اضغط «تسجيل الدخول إلى حسابك» واكتب رقم هاتفك وكلمة المرور.',
+    update:'عند وجود تحديث سيظهر لك تنبيه داخل التطبيق، اضغط «تحديث الآن» وسيُنزَّل التحديث ثم أكّد التثبيت. يمكنك أيضاً التحقق من «حسابي» ثم «تفاصيل الإعدادات».',
+    emergency:'أرقام الطوارئ في خانة «الطوارئ»: الإسعاف 123، النجدة 122، الإطفاء 180. اضغط الرقم وسيطلب منك التطبيق التأكيد قبل الاتصال.',
+    price:'أسعار كل طبيب ظاهرة في بطاقته: سعر الكشف والاستشارة والإعادة بالجنيه، وتظهر أيضاً عند اختيار نوع الزيارة أثناء الحجز.',
+    notification:'تصلك إشعارات قبل دورك: عندما يبقى أمامك 3 أشخاص ثم شخصان ثم شخص واحد ثم عند حلول دورك، حتى لو كان التطبيق مغلقاً، مع اهتزاز الهاتف. اسمح بالإشعارات من إعدادات هاتفك.',
+    guest:'يمكنك الدخول كزائر لتصفح الأطباء ومشاهدة كل شيء، لكن تأكيد الحجز يحتاج إلى حساب مريض حتى يصلك دورك وإشعاراتك.',
+    doctorJoin:'إذا كنت طبيباً: أنشئ «حساب طبيب» واكتب تخصصك واسم العيادة وعنوانها وأيام العمل والمواعيد وأسعار الكشف والاستشارة والإعادة، وستظهر للمرضى في قائمة الأطباء.' },
+  en: { book:'To book: choose a doctor on Home, tap “Book”, enter the patient full name, phone and an alternative phone, pick visit type and day, then confirm. You get a ticket with your turn number and code, plus reminders before your turn.',
+    cancel:'To cancel: open Booking history, tap “Cancel booking”, add a reason if you like, and confirm. The doctor is notified immediately.',
+    prescription:'Your e-prescriptions are in the “E-prescription” tab in the bottom menu, and you get a notification when a new one is sent.',
+    account:'To create an account: tap “My account”, then “Create a new account”, and choose patient or doctor. To log in, tap “Log in to your account” with your phone and password.',
+    update:'When an update exists, a notice appears in the app. Tap “Update now”, then confirm installation. You can also check in My account → Settings details.',
+    emergency:'Emergency numbers are in the Emergency tab: ambulance 123, police 122, fire 180. The app asks for confirmation before calling.',
+    price:'Each doctor prices are on his card: consultation, advice and follow-up in EGP, also shown when choosing the visit type while booking.',
+    notification:'You get reminders before your turn: when 3, then 2, then 1 person is ahead, and when your turn comes, even if the app is closed, with vibration. Allow notifications in your phone settings.',
+    guest:'You can continue as guest to browse doctors and see everything, but confirming a booking needs a patient account so your turn and notifications reach you.',
+    doctorJoin:'If you are a doctor: create a doctor account with your specialty, clinic name and address, working days, times, and consultation/advice/follow-up prices, and you will appear in the doctors list.' }
+};
+function assistantLang(){ const l = window.HajzI18n ? window.HajzI18n.lang : 'ar'; return ASSISTANT_TEXT[l] ? l : 'ar'; }
+let assistantMsgs = [];
+function renderAssistant(){
+  const T = ASSISTANT_TEXT[assistantLang()];
+  if (!assistantMsgs.length) assistantMsgs = [{ from: 'them', text: T.hello }];
+  app.innerHTML = `<h2>المساعد الذكي</h2>
+    <div class="assistant-wrap"><div class="assistant-msgs" id="assistantMsgs"></div>
+    <div class="chips" id="assistantChips">
+      <button class="chip" data-chip="ابحث لي عن أقرب طبيب متاح اليوم">أقرب طبيب متاح اليوم</button>
+      <button class="chip" data-chip="ابحث لي عن طبيب أطفال">طبيب أطفال</button>
+      <button class="chip" data-chip="كيف أحجز؟">كيف أحجز؟</button>
+    </div>
+    <div class="assistant-input"><input id="assistantInput" placeholder="اكتب رسالتك هنا…">
+    <button class="btn" id="assistantSend">إرسال</button></div></div>`;
+  const draw = () => {
+    $('#assistantMsgs').innerHTML = assistantMsgs.map(m =>
+      `<div class="chat-bubble ${m.from}" ${m.from === 'me' ? 'data-no-i18n' : ''}>${m.html || esc(m.text)}</div>`).join('');
+    bindDoctorCards($('#assistantMsgs'));
+    window.scrollTo(0, document.body.scrollHeight);
+  };
+  draw();
+  const send = async text => {
+    const q = (text || $('#assistantInput').value).trim(); if (!q) return;
+    $('#assistantInput').value = '';
+    assistantMsgs.push({ from: 'me', text: q }); draw();
+    const reply = await assistantReply(q);
+    assistantMsgs.push(reply); draw();
+  };
+  $('#assistantSend').onclick = () => send();
+  $('#assistantInput').addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
+  app.querySelectorAll('[data-chip]').forEach(c => c.onclick = () => send(c.dataset.chip));
+}
+async function assistantReply(q){
+  const lang = assistantLang(), T = ASSISTANT_TEXT[lang];
+  const parsed = L.parseAssistantQuery(q);
+  if (parsed.intent === 'maker') return { from: 'them', text: T.maker };
+  if (parsed.intent === 'greeting') return { from: 'them', text: T.hello };
+  if (parsed.intent === 'help') {
+    const help = (ASSISTANT_HELP[lang] || ASSISTANT_HELP.ar)[parsed.topic] || ASSISTANT_HELP.ar[parsed.topic];
+    return { from: 'them', text: help };
+  }
+  if (parsed.intent === 'search') {
+    let doctors = state.doctors;
+    try { doctors = await fetchDoctors(); } catch (e) {}
+    const coords = await new Promise(res => {
+      if (!navigator.geolocation) return res(null);
+      navigator.geolocation.getCurrentPosition(
+        p => res({ lat: p.coords.latitude, lng: p.coords.longitude }),
+        () => res(null), { timeout: 4000, maximumAge: 300000 });
+    });
+    const results = L.matchDoctors(doctors, parsed, coords, new Date()).slice(0, 5);
+    if (!results.length) return { from: 'them', text: T.none };
+    const cards = results.map(r => {
+      const d = r.doctor;
+      return `<div class="card doctor-mini" data-doctor-details="${esc(d.uid)}" role="button" tabindex="0">
+        ${d.photo ? `<img class="avatar" src="${esc(d.photo)}" alt="">` : `<div class="avatar avatar-fallback">${ICONS.stethoscope}</div>`}
+        <div class="mini-body"><div class="mini-top"><span class="name">د. ${esc(d.name)}</span>
+        <span class="pill ${r.open ? 'open' : 'closed'}"><span class="online-dot ${r.open ? 'on' : 'off'}"></span>${r.open ? T.available : T.closed}</span></div>
+        <div class="muted mini-spec">${esc(d.specialty || '')}${d.clinic ? ' · ' + esc(d.clinic) : ''}${d.address ? ' · ' + esc(d.address) : ''}${r.distanceKm != null ? ' · ' + T.away + ' ' + r.distanceKm + ' ' + T.km : ''}${d.priceExam != null ? ' · ' + esc(L.fmtPrice(d.priceExam)) : ''}</div></div>
+        <button class="btn small mini-book" data-book="${esc(d.uid)}">${T.book}</button></div>`;
+    }).join('');
+    return { from: 'them', html: esc(T.found) + cards };
+  }
+  return { from: 'them', text: T.refusal };
 }

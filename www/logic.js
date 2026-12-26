@@ -138,7 +138,89 @@
     var t = VISIT_TYPES.filter(function (x) { return x.key === typeKey; })[0];
     return t ? t.label : 'كشف';
   }
+
+  /* ---------- المساعد الذكي المحلي: بحث عن الأطباء + مساعدة استخدام التطبيق ---------- */
+  var SPECIALTIES = [
+    { key:'children', label:'طب أطفال', words:['اطفال','أطفال','طفل','children','pediatric','kids','детск','педиатр','niños','pediatr'] },
+    { key:'dental', label:'طب أسنان', words:['اسنان','أسنان','dental','dentist','teeth','стоматолог','зуб','dientes','dentista'] },
+    { key:'internal', label:'أمراض باطنية', words:['باطن','internal','внутрен','interna'] },
+    { key:'gynecology', label:'نساء وتوليد', words:['نساء','توليد','gynecolog','obstetric','гинеколог','ginecolog'] },
+    { key:'orthopedic', label:'عظام', words:['عظام','orthopedic','ортопед','huesos','traumatolog'] },
+    { key:'dermatology', label:'جلدية', words:['جلد','dermatolog','skin','дерматолог','piel'] },
+    { key:'ophthalmology', label:'عيون', words:['عيون','ophthalm','eye','офтальмолог','глаз','ojos'] },
+    { key:'ent', label:'أنف وأذن وحنجرة', words:['انف','أذن','حنجر','ent','лор','otorrin'] },
+    { key:'cardiology', label:'قلب', words:['قلب','cardiolog','heart','кардиолог','corazón'] },
+    { key:'neurology', label:'مخ وأعصاب', words:['اعصاب','أعصاب','مخ','neurolog','невролог','neurolog'] },
+    { key:'general', label:'طب عام', words:['عام','general','терапевт','general'] }
+  ];
+  var CITIES = ['القاهرة','الجيزة','الإسكندرية','الاسكندرية','المنصورة','طنطا','الزقازيق','أسيوط','سوهاج','قنا','الأقصر','أسوان','بنها','شبين الكوم','كفر الشيخ','دمياط','بورسعيد','الإسماعيلية','السويس','الفيوم','بني سويف','المنيا','دمنهور','المحلة','كفر الجنينه','كفر الجنينة',
+    'cairo','giza','alexandria','mansoura','tanta','zagazig','asyut','sohag','qena','luxor','aswan','banha','kafr el sheikh','damietta','port said','ismailia','suez','fayoum','beni suef','minya','damanhour',
+    'каир','гиза','александрия','мансура','танта','заказик','асьют','сохаг','кена','луксор','асуан',
+    'el cairo','guiza','alejandría','mansura','tanta','zagazig','asiut','sohag','qena','luxor','asuan'];
+  function normText(s){return String(s||'').toLowerCase().replace(/[إأآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/[ً-ٟ]/g,'');}
+  function parseAssistantQuery(text){
+    var raw=String(text||''), t=normText(raw);
+    var maker=/مين.*(صنع|عمل|طور)|من صنع|who (made|created|developed)|кто (создал|сделал|разработал)|quien (hizo|creo|desarrollo)|من المطور|who is the developer/.test(t);
+    if(maker)return{intent:'maker'};
+    var helpTopics=[
+      ['book',/كيف احجز|ازاي احجز|طريقه الحجز|how.*book|как записаться|como reservar/],
+      ['cancel',/الغي|إلغاء|الغاء|cancel|отмен|cancelar/],
+      ['prescription',/روشت|prescription|рецепт|receta/],
+      ['account',/حساب|تسجيل|account|register|login|аккаунт|регистрац|cuenta|registr/],
+      ['update',/تحديث|update|обновлен|actualiz/],
+      ['emergency',/طوار|emergency|экстрен|emergencia/],
+      ['price',/سعر|اسعار|كام الكشف|price|cost|цена|стоит|precio|cuesta/],
+      ['notification',/اشعار|إشعار|تنبيه|notification|уведомлен|notificaci/],
+      ['guest',/زائر|guest|гост|invitado/],
+      ['doctorJoin',/انا دكتور|اضيف عياد|تسجيل طبيب|doctor.*join|врач.*регистрац|soy medico|soy médico/]
+    ];
+    var specialty=null;
+    for(var i=0;i<SPECIALTIES.length;i++){for(var j=0;j<SPECIALTIES[i].words.length;j++){
+      if(t.indexOf(normText(SPECIALTIES[i].words[j]))!==-1){specialty=SPECIALTIES[i];break;}}if(specialty)break;}
+    var city=null;
+    for(var c=0;c<CITIES.length;c++){if(t.indexOf(normText(CITIES[c]))!==-1){city=CITIES[c];break;}}
+    if(!city){var m=/في\s+([^\s؟?.,،]+(?:\s+[^\s؟?.,،]+)?)/.exec(raw);if(m&&/دكتور|طبيب|ابحث|اقرب|أقرب/.test(t))city=m[1].trim();}
+    var searchIntent=/ابحث|اقرب|أقرب|دكتور|طبيب|متاح|find|search|nearest|doctor|available|найди|ближайш|врач|доступн|busca|buscar|medico|médico|cercano|disponible/.test(t);
+    if(searchIntent&&(specialty||city||/اقرب|أقرب|متاح|nearest|available|ближайш|доступн|cercano|disponible|دكتور|طبيب|doctor|врач|medico|médico/.test(t)))
+      return{intent:'search',specialty:specialty,city:city};
+    for(var h=0;h<helpTopics.length;h++){if(helpTopics[h][1].test(t))return{intent:'help',topic:helpTopics[h][0]};}
+    if(/سلام|مرحب|اهلا|hello|hi\b|привет|hola/.test(t))return{intent:'greeting'};
+    return{intent:'offtopic'};
+  }
+  function parseCoords(doctor){
+    if(!doctor)return null;
+    var lat=Number(doctor.lat),lng=Number(doctor.lng);
+    if(isFinite(lat)&&isFinite(lng)&&lat&&lng)return{lat:lat,lng:lng};
+    var link=String(doctor.locationLink||'');
+    var m=/@(-?\d+\.\d+),(-?\d+\.\d+)/.exec(link)||/[?&]q=(-?\d+\.\d+),(-?\d+\.\d+)/.exec(link)||/(-?\d{1,2}\.\d+)[,\s]+(-?\d{1,3}\.\d+)/.exec(link);
+    return m?{lat:+m[1],lng:+m[2]}:null;
+  }
+  function distanceKm(a,b){
+    if(!a||!b)return null;var R=6371,dLat=(b.lat-a.lat)*Math.PI/180,dLng=(b.lng-a.lng)*Math.PI/180;
+    var x=Math.sin(dLat/2)*Math.sin(dLat/2)+Math.cos(a.lat*Math.PI/180)*Math.cos(b.lat*Math.PI/180)*Math.sin(dLng/2)*Math.sin(dLng/2);
+    return Math.round(R*2*Math.atan2(Math.sqrt(x),Math.sqrt(1-x))*10)/10;
+  }
+  function matchDoctors(doctors,query,coords,now){
+    var list=(doctors||[]).filter(function(d){return !d.banned;});
+    if(query.specialty){var words=query.specialty.words.map(normText);
+      var f=list.filter(function(d){var s=normText(d.specialty);return words.some(function(w){return s.indexOf(w)!==-1;})||s.indexOf(normText(query.specialty.label))!==-1;});
+      if(f.length)list=f;}
+    if(query.city){var c=normText(query.city);
+      var f2=list.filter(function(d){return normText([d.address,d.clinic].join(' ')).indexOf(c)!==-1;});
+      if(f2.length)list=f2;}
+    return list.map(function(d){
+      var open=d.isOpen!==false&&isWorkingDay(d,now||new Date());
+      return{doctor:d,open:open,distanceKm:distanceKm(coords,parseCoords(d))};
+    }).sort(function(a,b){
+      if(a.open!==b.open)return a.open?-1:1;
+      if(a.distanceKm!=null&&b.distanceKm!=null)return a.distanceKm-b.distanceKm;
+      if(a.distanceKm!=null)return -1;if(b.distanceKm!=null)return 1;
+      return (b.doctor.ratingAvg||0)-(a.doctor.ratingAvg||0);
+    });
+  }
+
   return {
+    SPECIALTIES: SPECIALTIES, parseAssistantQuery: parseAssistantQuery, parseCoords: parseCoords, distanceKm: distanceKm, matchDoctors: matchDoctors, normText: normText,
     DAY_NAMES: DAY_NAMES, validPhone: validPhone, validTripleName: validTripleName,
     canBook: canBook, phoneToEmail: phoneToEmail,
     parseTime: parseTime, fmtTime: fmtTime, dateKey: dateKey, isWorkingDay: isWorkingDay,

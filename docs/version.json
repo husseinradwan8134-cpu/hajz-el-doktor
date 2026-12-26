@@ -1,6 +1,6 @@
 {
-  "latestVersion": "1.0.8",
-  "versionCode": 9,
-  "apkUrl": "https://github.com/husseinradwan8134-cpu/hajz-el-doktor/releases/download/v1.0.8/hajz-el-doktor.apk",
-  "notes": "تنبيهات متتابعة قبل الدور، وقائمة حجوزات اليوم كاملة للطبيب مع الاتصال بالمريض وعلامة الانتهاء والاسترجاع."
+  "latestVersion": "1.0.9",
+  "versionCode": 10,
+  "apkUrl": "https://github.com/husseinradwan8134-cpu/hajz-el-doktor/releases/download/v1.0.9/hajz-el-doktor.apk",
+  "notes": "قائمة جانبية، خانة الروشتة الإلكترونية، صندوق روشتات للطبيب، لغات عربية وإنجليزية وروسية وإسبانية، وضع ليلي، ومساعد ذكي للبحث عن أقرب طبيب متاح."
 }
