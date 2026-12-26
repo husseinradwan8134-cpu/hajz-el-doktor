@@ -4,7 +4,7 @@ const FIREBASE_CONFIG = {"apiKey": "AIzaSyDStgvHJBTjh2vdNPNYytF414vws2CmAos", "a
 firebase.initializeApp(FIREBASE_CONFIG);
 const auth = firebase.auth();
 const db = firebase.firestore();
-const APP_VERSION = '1.0.4';
+const APP_VERSION = '1.0.5';
 /* حفظ جلسة الدخول على الجهاز صراحةً حتى لا يخرج المستخدم عند إغلاق التطبيق */
 auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
 const L = window.HajzLogic;
@@ -137,7 +137,7 @@ auth.onAuthStateChanged(async user => {
   state.user = user; state.authReady = true;
   await loadProfile().catch(() => {});
   watchNotifications(); registerPush();
-  setTimeout(() => $('#splash').classList.add('gone'), 900);
+  setTimeout(() => $('#splash').classList.add('gone'), 1500);
   if (!state.role) { setChrome(false); return renderRoleChoice(); }
   setChrome(true); render();
 });
