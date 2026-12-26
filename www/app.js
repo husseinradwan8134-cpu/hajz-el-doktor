@@ -4,7 +4,7 @@ const FIREBASE_CONFIG = {"apiKey": "AIzaSyDStgvHJBTjh2vdNPNYytF414vws2CmAos", "a
 firebase.initializeApp(FIREBASE_CONFIG);
 const auth = firebase.auth();
 const db = firebase.firestore();
-const APP_VERSION = '1.0.3';
+const APP_VERSION = '1.0.4';
 /* حفظ جلسة الدخول على الجهاز صراحةً حتى لا يخرج المستخدم عند إغلاق التطبيق */
 auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
 const L = window.HajzLogic;
@@ -34,6 +34,9 @@ const ICONS = {
   ticket: svgIcon('<path d="M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2.5a2.5 2.5 0 0 0 0 5V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2.5a2.5 2.5 0 0 0 0-5z"/><path d="M14 6v2M14 11v2M14 16v2"/>'),
   support: svgIcon('<path d="M4 13a8 8 0 0 1 16 0"/><rect x="2.8" y="13" width="4" height="6.5" rx="2"/><rect x="17.2" y="13" width="4" height="6.5" rx="2"/><path d="M19.5 19.5c0 1.4-1.6 2.5-4 2.5h-2.5"/>'),
   star: svgIcon('<path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.6 9.7l5.8-.8z"/>'),
+  camera: svgIcon('<path d="M4 8h3l2-2.5h6L17 8h3a1.5 1.5 0 0 1 1.5 1.5V19a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 19V9.5A1.5 1.5 0 0 1 4 8z"/><circle cx="12" cy="13.5" r="3.6"/>'),
+  copy: svgIcon('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" transform="translate(2 2)"/>'),
+  doctors: svgIcon('<circle cx="9" cy="8" r="3.4"/><path d="M2.8 20c.7-3.2 3.1-4.9 6.2-4.9s5.5 1.7 6.2 4.9"/><path d="M16 5.2a3.4 3.4 0 0 1 0 6M18.6 15.4c1.5.8 2.5 2.3 2.9 4.6"/>'),
   megaphone: svgIcon('<path d="M4 10.5v3.5h3L18 19V5L7 10.5H4z"/><path d="M7 14v4.5a1.8 1.8 0 0 0 3.6 0V15.4"/><path d="M20.5 9a4.5 4.5 0 0 1 0 6"/>')
 };
 
@@ -80,15 +83,35 @@ function nav(view) {
   render();
 }
 document.querySelectorAll('#bottomNav button').forEach(b => b.addEventListener('click', () => nav(b.dataset.nav)));
+function searchPlaceholder() {
+  return (state.role === 'doctor' && state.view !== 'doctors')
+    ? 'ابحث باسم المريض أو رقم هاتفه'
+    : 'ابحث باسم الطبيب أو رقم هاتفه أو تخصصه أو عيادته';
+}
 $('#searchBtn').addEventListener('click', () => {
   const bar = $('#searchBar'); bar.hidden = !bar.hidden;
-  $('#searchInput').placeholder = state.role === 'doctor' ? 'ابحث باسم المريض أو رقم هاتفه' : 'ابحث باسم الطبيب أو رقم هاتفه أو تخصصه أو عيادته';
+  $('#searchInput').placeholder = searchPlaceholder();
   if (!bar.hidden) $('#searchInput').focus();
 });
 function openSearch() {
   const bar = $('#searchBar'); bar.hidden = false;
-  $('#searchInput').placeholder = state.role === 'doctor' ? 'ابحث باسم المريض أو رقم هاتفه' : 'ابحث باسم الطبيب أو رقم هاتفه أو تخصصه أو عيادته';
+  $('#searchInput').placeholder = searchPlaceholder();
   $('#searchInput').focus();
+}
+async function copyText(text, doneMsg) {
+  try { await navigator.clipboard.writeText(text); }
+  catch (e) {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); } catch (e2) {}
+    ta.remove();
+  }
+  toast(doneMsg || 'نُسخ بنجاح');
+}
+function bindCopyButtons(root) {
+  (root || document).querySelectorAll('[data-copy-code]').forEach(b =>
+    b.onclick = () => copyText(b.dataset.copyCode, 'نُسخ رمز الحجز'));
 }
 $('#searchClose').addEventListener('click', () => { $('#searchBar').hidden = true; state.searchQ = ''; render(); });
 $('#searchInput').addEventListener('input', e => { state.searchQ = e.target.value; render(true); });
@@ -149,7 +172,7 @@ function doctorCard(d) {
   return `<div class="card">
     <div class="flex">${d.photo ? `<img class="avatar" src="${esc(d.photo)}" alt="">` : `<div class="avatar avatar-fallback">${ICONS.stethoscope}</div>`}
       <div><div class="name">د. ${esc(d.name)}</div><div class="muted">${esc(d.specialty || '')}${d.ratingCount ? ' · <span class="star-glyph">★</span> ' + esc(d.ratingAvg) + ' (' + esc(d.ratingCount) + ')' : ''}</div></div>
-      <span class="pill ${open ? 'open' : 'closed'}" style="margin-inline-start:auto">${open ? 'متاح اليوم' : 'مغلق اليوم'}</span></div>
+      <span class="pill ${open ? 'open' : 'closed'}" style="margin-inline-start:auto"><span class="online-dot ${open ? 'on' : 'off'}" aria-hidden="true"></span>${open ? 'متاح اليوم' : 'مغلق اليوم'}</span></div>
     <p class="meta">${ICONS.building}<span>${esc(d.clinic || '')}${d.address ? ' — ' + esc(d.address) : ''}</span></p>
     <p class="meta">${ICONS.calendar}<span>${esc(days)}</span></p>
     <p class="meta">${ICONS.clock}<span>تفتح العيادة في ${esc(L.fmtTime(L.parseTime(d.openTime) ?? 0))}، ويصل الطبيب في ${esc(L.fmtTime(L.parseTime(d.arrivalTime) ?? 0))}</span></p>
@@ -183,16 +206,19 @@ async function renderPatientHome(keepSearch) {
       <button class="btn black small" id="patientSearchBtn">${ICONS.search} البحث عن طبيب</button>
       <button class="btn ghost small" id="codeLookupBtn">${ICONS.ticket} الاستعلام برمز الحجز</button>
     </div>` +
-    (state.user && state.user.isAnonymous ? `<div class="card">أنت مسجل الدخول كزائر. <button class="btn small black" id="convertGuest">اجعل حسابي رسمياً</button></div>` : '') +
-    (!state.user ? `<button class="btn black" id="guestBtn">الدخول كزائر</button>
-      <button class="btn ghost" id="loginBtn">لديّ حساب / حساب جديد</button>` : '') +
+    (state.role === 'doctor' ? '<p class="muted small">يمكنك تصفح الأطباء والبحث عن طبيب آخر، والحجز يكون بحساب مريض.</p>' : '') +
+    (state.role !== 'doctor' && state.user && state.user.isAnonymous ? `<div class="card">أنت تتصفح كزائر، ويمكنك مشاهدة الأطباء، وللحجز أنشئ حسابك أولاً. <button class="btn small black" id="convertGuest">إنشاء حسابي</button></div>` : '') +
+    (state.role !== 'doctor' && !state.user ? `<button class="btn black" id="guestBtn">الدخول كزائر</button>
+      <button class="btn ghost" id="loginBtn">تسجيل الدخول إلى حسابك</button>
+      <button class="btn ghost" id="newAccountBtn2">إنشاء حساب جديد</button>` : '') +
     (list.length ? list.map(doctorCard).join('') : '<p class="muted">لا يوجد أطباء مسجلون بعد، أو لا توجد نتيجة للبحث.</p>');
   bindDoctorCards();
   $('#patientSearchBtn').onclick = openSearch;
   $('#codeLookupBtn').onclick = openCodeLookup;
   const g = $('#guestBtn'); if (g) g.onclick = guestLogin;
-  const lb = $('#loginBtn'); if (lb) lb.onclick = () => renderAuth('patient');
-  const cg = $('#convertGuest'); if (cg) cg.onclick = () => renderAuth('patient', true);
+  const lb = $('#loginBtn'); if (lb) lb.onclick = renderLoginChoice;
+  const na = $('#newAccountBtn2'); if (na) na.onclick = renderNewAccountChoice;
+  const cg = $('#convertGuest'); if (cg) cg.onclick = renderNewAccountChoice;
 }
 async function guestLogin() {
   try { await auth.signInAnonymously(); toast('تم تسجيل الدخول كزائر'); }
@@ -214,8 +240,8 @@ function renderAuth(role, convert, prefill, mode) {
       <button class="btn ghost" id="otherAccount">الدخول بحساب آخر</button>
       <p class="error" id="authErr"></p>`;
     $('#loginBtn2').onclick = () => doLogin(known.role || role);
-    $('#toRegister').onclick = () => renderAuth(role, false, null, 'register');
-    $('#otherAccount').onclick = () => renderAuth(role, false, null, 'register');
+    $('#toRegister').onclick = renderNewAccountChoice;
+    $('#otherAccount').onclick = renderLoginChoice;
     setTimeout(() => { const f = $('#fPass'); if (f) f.focus(); }, 50);
     return;
   }
@@ -231,7 +257,7 @@ function renderAuth(role, convert, prefill, mode) {
   bindDayPicker();
   const g = $('#guestBtn2'); if (g) g.onclick = guestLogin;
   $('#registerBtn').onclick = () => doRegister(role, convert);
-  const lb = $('#loginBtn2'); if (lb) lb.onclick = () => doLogin(role);
+  const lb = $('#loginBtn2'); if (lb) lb.onclick = renderLoginChoice;
 }
 function readAuthFields() {
   const name = $('#fName').value.trim(), phone = $('#fPhone').value.trim(), pass = $('#fPass').value;
@@ -303,8 +329,18 @@ async function saveDoctorDoc(uid, f) {
   }, extra), { merge: true });
 }
 
+function promptCreateAccountToBook() {
+  modal(`<h2>أنشئ حسابك أولاً للحجز</h2>
+    <p class="muted">يمكنك تصفح الأطباء ومشاهدة كل شيء كزائر، لكن تأكيد الحجز يحتاج إلى حساب مريض حتى يصلك دورك وإشعاراتك.</p>
+    <button class="btn" id="bookNewAccount">إنشاء حساب جديد</button>
+    <button class="btn ghost" id="bookLogin">تسجيل الدخول إلى حسابك</button>
+    <button class="btn ghost" onclick="closeModal()">متابعة التصفح</button>`);
+  $('#bookNewAccount').onclick = () => { closeModal(); renderNewAccountChoice(); };
+  $('#bookLogin').onclick = () => { closeModal(); renderLoginChoice(); };
+}
 async function openBooking(doctorUid) {
-  if (!state.user) { toast('سجّل الدخول أولاً، ولو كزائر.'); return renderAuth('patient'); }
+  const gate = L.canBook(state.user, state.profile);
+  if (!gate.ok) return promptCreateAccountToBook();
   if (banned()) return toast('حسابك محظور.');
   const d = state.doctors.find(x => x.uid === doctorUid) ||
     Object.assign({ uid: doctorUid }, (await db.collection('doctors').doc(doctorUid).get()).data());
@@ -312,8 +348,9 @@ async function openBooking(doctorUid) {
   const dates = L.bookableDates(d, new Date(), 14);
   modal(`<h2>الحجز لدى د. ${esc(d.name)}</h2>
     ${d.preBookingNote ? `<p class="note-line small">${ICONS.info}<span>${esc(d.preBookingNote)}</span></p>` : ''}
-    <label>اسم المريض</label><input id="bName" value="${esc(state.profile ? state.profile.name : '')}">
+    <label>اسم المريض ثلاثياً (إجباري)</label><input id="bName" placeholder="الاسم الأول واسم الأب واسم العائلة" value="${esc(state.profile ? state.profile.name : '')}">
     <label>رقم الهاتف المحمول</label><input id="bPhone" inputmode="numeric" maxlength="11" value="${esc(state.profile ? state.profile.phone : '')}">
+    <label>رقم هاتف بديل</label><input id="bAltPhone" inputmode="numeric" maxlength="11" placeholder="رقم آخر للتواصل عند الحاجة">
     <label>اليوم</label><select id="bDate">${dates.map(x => `<option value="${x.key}">${x.label}</option>`).join('')}</select>
     <p class="muted small">يكون أول حجز في موعد وصول الطبيب ${esc(L.fmtTime(L.parseTime(d.arrivalTime) ?? 0))}، وسنرسل إليك تنبيهاً قبل دورك بنحو 10 دقائق.</p>
     <button class="btn" id="confirmBook">تأكيد الحجز</button>
@@ -321,15 +358,17 @@ async function openBooking(doctorUid) {
     <p class="error" id="bookErr"></p>`);
   $('#confirmBook').onclick = async () => {
     try {
-      const name = $('#bName').value.trim(), phone = $('#bPhone').value.trim(), date = $('#bDate').value;
-      if (!name) throw new Error('اكتب اسم المريض.');
+      const name = $('#bName').value.trim(), phone = $('#bPhone').value.trim(),
+        altPhone = $('#bAltPhone').value.trim(), date = $('#bDate').value;
+      if (!L.validTripleName(name)) throw new Error('اكتب اسم المريض ثلاثياً: الاسم الأول واسم الأب واسم العائلة.');
       if (!L.validPhone(phone)) throw new Error('يجب أن يكون رقم الهاتف المحمول 11 رقماً ويبدأ بـ01.');
-      const booking = await createBooking(d, name, phone, date);
+      if (!L.validPhone(altPhone)) throw new Error('اكتب رقم هاتف بديل صحيحاً من 11 رقماً يبدأ بـ01.');
+      const booking = await createBooking(d, name, phone, date, altPhone);
       showTicket(d, booking);
     } catch (e) { $('#bookErr').textContent = e.message && !e.code ? e.message : errText(e); }
   };
 }
-async function createBooking(d, name, phone, date) {
+async function createBooking(d, name, phone, date, altPhone) {
   const counterRef = db.collection('counters').doc(d.uid + '_' + date);
   const bookingRef = db.collection('bookings').doc();
   const code = L.makeCode();
@@ -339,7 +378,7 @@ async function createBooking(d, name, phone, date) {
     tx.set(counterRef, { doctorUid: d.uid, date, count: next }, { merge: true });
     tx.set(bookingRef, {
       doctorUid: d.uid, doctorName: d.name, patientUid: state.user.uid,
-      patientName: name, patientPhone: phone, date, ticket: next, code,
+      patientName: name, patientPhone: phone, patientAltPhone: altPhone || '', date, ticket: next, code,
       status: 'waiting', notified10: false, createdAt: nowTs()
     });
     return next;
@@ -355,7 +394,9 @@ async function showTicket(d, b) {
     <div>${b.ticket === 1 ? 'أنت أول حجز، وموعدك هو موعد وصول الطبيب' : 'عدد من يسبقونك: ' + ahead + '، وموعدك التقريبي'} ${esc(L.fmtTime(L.approxMinutes(d, b.ticket)))}</div>
     <p>التاريخ: ${esc(b.date)}</p><p>رمز الحجز</p><div class="code">${esc(b.code)}</div>
     <p class="muted small">سنرسل إليك تنبيهاً قبل دورك بنحو 10 دقائق.</p></div>
+    <button class="btn black" data-copy-code="${esc(b.code)}">${ICONS.copy} نسخ الكود</button>
     <button class="btn" onclick="closeModal();nav('history')">حسناً</button>`);
+  bindCopyButtons($('#modalCard'));
 }
 function openCodeLookup() {
   if (!state.user) { toast('سجّل الدخول أولاً، ولو كزائر.'); return renderAuth('patient'); }
@@ -370,13 +411,14 @@ function openCodeLookup() {
     if (!code) return toast('اكتب رمز الحجز.');
     const q = await db.collection('bookings').where('code', '==', code).limit(1).get().catch(() => null);
     $('#lookupResult').innerHTML = q && !q.empty
-      ? (() => { const b = q.docs[0].data(); return `<div class="ticket"><div class="ticket-title">د. ${esc(b.doctorName)}</div><div class="num">${b.ticket}</div><p>${esc(b.date)} · ${esc(statusAr[b.status] || b.status)}</p><p>رمز الحجز</p><div class="code">${esc(b.code)}</div></div>`; })()
+      ? (() => { const b = q.docs[0].data(); return `<div class="ticket"><div class="ticket-title">د. ${esc(b.doctorName)}</div><div class="num">${b.ticket}</div><p>${esc(b.date)} · ${esc(statusAr[b.status] || b.status)}</p><p>رمز الحجز</p><div class="code">${esc(b.code)}</div><button class="btn black small" data-copy-code="${esc(b.code)}">نسخ الكود</button></div>`; })()
       : '<p class="error">هذا الرمز غير موجود أو لا يخصك.</p>';
+    bindCopyButtons($('#lookupResult'));
   };
 }
 async function renderHistory() {
   if (!state.user) { app.innerHTML = '<h2>سجل الحجوزات</h2><p class="muted">سجّل الدخول أولاً لعرض حجوزاتك.</p>'; return; }
-  loading();
+  app.innerHTML = '<h2>سجل الحجوزات</h2><p class="muted">جارٍ جلب حجوزاتك…</p>';
   const field = state.role === 'doctor' ? 'doctorUid' : 'patientUid';
   const snap = await db.collection('bookings').where(field, '==', state.user.uid).get().catch(e => null);
   if (!snap) { app.innerHTML = '<h2>سجل الحجوزات</h2><p class="error">تعذر جلب الحجوزات الآن.</p>'; return; }
@@ -386,10 +428,13 @@ async function renderHistory() {
   app.innerHTML = '<h2>سجل الحجوزات</h2>' + (rows.length ? rows.map(b => `<div class="card">
     <div class="name">${state.role === 'doctor' ? esc(b.patientName) : 'د. ' + esc(b.doctorName)} — رقم ${b.ticket}</div>
     <p class="muted">${esc(b.date)} · ${esc(statusAr[b.status] || b.status)} · رمز ${esc(b.code)}</p>
+    ${state.role === 'doctor' ? `<p class="muted small">الهاتف: <span dir="ltr">${esc(b.patientPhone)}</span>${b.patientAltPhone ? ' · البديل: <span dir="ltr">' + esc(b.patientAltPhone) + '</span>' : ''}</p>` : ''}
+    <button class="btn ghost small" data-copy-code="${esc(b.code)}">نسخ الكود</button>
     ${b.status === 'waiting' ? `<button class="btn ghost small" data-cancel="${b.id}">إلغاء الحجز</button>` : ''}
   </div>`).join('') : '<p class="muted">لا توجد حجوزات بعد.</p>') +
   `<div class="card"><h3>هل لديك رمز حجز؟</h3><label>اكتب الرمز</label><input id="codeInput" style="text-transform:uppercase">
    <button class="btn black small" id="codeBtn">عرض الحجز</button><div id="codeResult"></div></div>`;
+  bindCopyButtons(app);
   app.querySelectorAll('[data-cancel]').forEach(btn => btn.onclick = async () => {
     await db.collection('bookings').doc(btn.dataset.cancel).update({ status: 'cancelled' });
     toast('أُلغي الحجز'); renderHistory();
@@ -441,6 +486,7 @@ async function renderDoctorHome(keepSearch) {
       <button class="action-btn" id="preNoteBtn">${ICONS.note}<span>ملاحظة قبل الحجز</span></button>
       <button class="action-btn" id="toggleOpen">${ICONS.lock}<span>${d.isOpen === false ? 'فتح الحجز' : 'إغلاق الحجز'}</span></button>
       <button class="action-btn" id="doctorSearchBtn">${ICONS.search}<span>البحث عن مريض</span></button>
+      <button class="action-btn" id="browseDoctorsBtn">${ICONS.doctors}<span>تصفح الأطباء</span></button>
       <button class="action-btn danger" id="clearDayBtn">${ICONS.trash}<span>مسح حجوزات اليوم</span></button>
     </div>
     ${upcoming.length ? `<div class="card meta-card">${ICONS.calendar}<span>لديك حجوزات قادمة: ${upcoming.length}، أولها بتاريخ ${esc(upcoming[0].date)} باسم ${esc(upcoming[0].patientName)}</span></div>` : ''}
@@ -456,9 +502,10 @@ async function renderDoctorHome(keepSearch) {
     <h3>المنتظرون بالترتيب (${waiting.length})</h3>
     ${shown.length ? shown.map(b => `<div class="card flex"><div style="flex:1">
       <div class="name">${b.ticket}. ${esc(b.patientName)}</div>
-      <div class="muted">${esc(b.patientPhone)} · ${esc({ waiting: 'في الانتظار', called: 'دوره الآن', done: 'تم الكشف', noshow: 'لم يحضر', cancelled: 'أُلغي' }[b.status] || b.status)} · نحو ${esc(L.fmtTime(L.approxMinutes(d, b.ticket)))}</div></div>
-      ${b.status === 'waiting' || b.status === 'called' ? `<div>
-        <button class="btn small" data-done="${b.id}">انتهى</button>
+      <div class="muted"><span dir="ltr">${esc(b.patientPhone)}</span>${b.patientAltPhone ? ' · بديل <span dir="ltr">' + esc(b.patientAltPhone) + '</span>' : ''} · ${esc({ waiting: 'في الانتظار', called: 'دوره الآن', done: 'تم الكشف', noshow: 'لم يحضر', cancelled: 'أُلغي' }[b.status] || b.status)} · نحو ${esc(L.fmtTime(L.approxMinutes(d, b.ticket)))}</div></div>
+      ${b.status === 'waiting' || b.status === 'called' ? `<div class="patient-actions">
+        <button class="btn small" data-summon="${b.id}">${ICONS.bell} استدعاء${b.summonCount ? ' (' + b.summonCount + ')' : ''}</button>
+        <button class="btn small black" data-done="${b.id}">انتهى</button>
         <button class="btn ghost small" data-noshow="${b.id}">لم يحضر</button></div>` : ''}
     </div>`).join('') : '<p class="muted">لا يوجد أحد في الانتظار.</p>'}`;
   $('#callNext').onclick = async () => {
@@ -467,6 +514,15 @@ async function renderDoctorHome(keepSearch) {
     await notify(next.patientUid, 'دورك الآن', 'يستدعيك د. ' + d.name + '، ورقمك ' + next.ticket, next.id);
     toast('تم استدعاء الرقم ' + next.ticket); renderDoctorHome();
   };
+  app.querySelectorAll('[data-summon]').forEach(btn => btn.onclick = async () => {
+    const b = todays.find(x => x.id === btn.dataset.summon); if (!b) return;
+    btn.disabled = true;
+    const count = (b.summonCount || 0) + 1;
+    await db.collection('bookings').doc(b.id).update({ status: 'called', summonCount: count });
+    await notify(b.patientUid, 'حان دورك', 'حان دورك، تفضل بالحضور إلى عيادة د. ' + d.name + '، ورقمك ' + b.ticket, b.id);
+    toast('أُرسل الاستدعاء إلى ' + b.patientName + ' (' + count + ')');
+    renderDoctorHome(true);
+  });
   app.querySelectorAll('[data-done]').forEach(b => b.onclick = async () => { await db.collection('bookings').doc(b.dataset.done).update({ status: 'done' }); renderDoctorHome(); });
   app.querySelectorAll('[data-noshow]').forEach(b => b.onclick = async () => { await db.collection('bookings').doc(b.dataset.noshow).update({ status: 'noshow' }); renderDoctorHome(); });
   const cc = $('#completeClinic'); if (cc) cc.onclick = () => renderDoctorSettings(d);
@@ -478,6 +534,7 @@ async function renderDoctorHome(keepSearch) {
   $('#toggleOpen').onclick = () => toggleOpen(d);
   $('#doctorSearchBtn').onclick = openSearch;
   $('#clearDayBtn').onclick = () => clearDay(d);
+  $('#browseDoctorsBtn').onclick = () => { state.view = 'doctors'; state.searchQ = ''; $('#searchInput').value = ''; render(); };
 }
 async function notify(toUid, title, body, bookingId) {
   if (!toUid || toUid.startsWith('guest:') || toUid.startsWith('walkin:')) return;
@@ -502,21 +559,23 @@ function sendAnnouncement(d, todays, preset) {
   };
 }
 function walkin(d, today) {
-  modal(`<h2>حجز من العيادة</h2><label>اسم المريض</label><input id="wName">
+  modal(`<h2>حجز من العيادة</h2><label>اسم المريض ثلاثياً (إجباري)</label><input id="wName" placeholder="الاسم الأول واسم الأب واسم العائلة">
     <label>رقم الهاتف المحمول</label><input id="wPhone" inputmode="numeric" maxlength="11">
+    <label>رقم هاتف بديل</label><input id="wAltPhone" inputmode="numeric" maxlength="11">
     <button class="btn" id="wSave">إضافة الحجز</button><button class="btn ghost" onclick="closeModal()">إلغاء</button>
     <p class="error" id="wErr"></p>`);
   $('#wSave').onclick = async () => {
     try {
-      const name = $('#wName').value.trim(), phone = $('#wPhone').value.trim();
-      if (!name || !L.validPhone(phone)) throw new Error('اكتب الاسم ورقم هاتف محمول من 11 رقماً.');
+      const name = $('#wName').value.trim(), phone = $('#wPhone').value.trim(), altPhone = $('#wAltPhone').value.trim();
+      if (!L.validTripleName(name)) throw new Error('اكتب اسم المريض ثلاثياً: الاسم الأول واسم الأب واسم العائلة.');
+      if (!L.validPhone(phone) || !L.validPhone(altPhone)) throw new Error('اكتب رقم الهاتف والرقم البديل، كل منهما 11 رقماً يبدأ بـ01.');
       const counterRef = db.collection('counters').doc(d.uid + '_' + today);
       const ref = db.collection('bookings').doc();
       const ticket = await db.runTransaction(async tx => {
         const c = await tx.get(counterRef); const next = (c.exists ? c.data().count : 0) + 1;
         tx.set(counterRef, { doctorUid: d.uid, date: today, count: next }, { merge: true });
         tx.set(ref, { doctorUid: d.uid, doctorName: d.name, patientUid: 'walkin:' + phone, patientName: name,
-          patientPhone: phone, date: today, ticket: next, code: L.makeCode(), status: 'waiting', walkin: true, createdAt: nowTs() });
+          patientPhone: phone, patientAltPhone: altPhone, date: today, ticket: next, code: L.makeCode(), status: 'waiting', walkin: true, createdAt: nowTs() });
         return next;
       });
       closeModal(); toast('أُضيف الحجز برقم ' + ticket); renderDoctorHome();
@@ -811,10 +870,11 @@ function compressPhoto(file) {
   return new Promise((resolve, reject) => {
     const img = new Image(); const url = URL.createObjectURL(file);
     img.onload = () => {
-      const scale = Math.min(1, 160 / Math.max(img.width, img.height));
+      const side = Math.min(img.width, img.height);
+      const sx = (img.width - side) / 2, sy = (img.height - side) / 2;
       const c = document.createElement('canvas');
-      c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      c.width = 240; c.height = 240;
+      c.getContext('2d').drawImage(img, sx, sy, side, side, 0, 0, 240, 240);
       URL.revokeObjectURL(url); resolve(c.toDataURL('image/jpeg', 0.72));
     };
     img.onerror = reject; img.src = url;
@@ -895,7 +955,7 @@ async function renderAccount() {
     app.innerHTML = `<h2>حسابي</h2>
       <button class="btn" id="newAccountBtn">إنشاء حساب جديد</button>
       <button class="btn black" id="loginAccountBtn">تسجيل الدخول إلى حسابك</button>
-      <button class="btn ghost" id="guestBtn3">الدخول كزائر (مريض)</button>
+      <button class="btn ghost" id="guestBtn3">الدخول كزائر</button>
       ${accounts.length ? `<h3>حسابات على هذا الجهاز (${accounts.length})</h3>
         <p class="muted">اضغط على حسابك للدخول بكلمة المرور فقط.</p>` + accounts.map((a, i) =>
         `<button class="card account-card" data-account="${i}"><div class="flex">
@@ -906,7 +966,7 @@ async function renderAccount() {
       ${supportButtonsHtml()}`;
     $('#newAccountBtn').onclick = renderNewAccountChoice;
     $('#loginAccountBtn').onclick = renderLoginChoice;
-    $('#guestBtn3').onclick = () => { state.role = 'patient'; localStorage.setItem('hajz-role', 'patient'); setChrome(true); guestLogin(); };
+    $('#guestBtn3').onclick = () => { if (!state.role) { state.role = 'patient'; localStorage.setItem('hajz-role', 'patient'); } setChrome(true); guestLogin(); };
     app.querySelectorAll('[data-account]').forEach(b => b.onclick = () => {
       const a = accounts[+b.dataset.account];
       state.role = a.role; localStorage.setItem('hajz-role', a.role); setChrome(true);
@@ -918,11 +978,17 @@ async function renderAccount() {
   const p = state.profile;
   app.innerHTML = `<h2>حسابي</h2>
     <div class="card"><div class="flex">
-      ${p && p.photo ? `<img class="avatar" src="${esc(p.photo)}">` : '<div class="avatar avatar-fallback">' + ICONS.user + '</div>'}
-      <div><div class="name">${esc(p ? p.name : (state.user.isAnonymous ? 'زائر' : ''))}</div>
-      <div class="muted">${esc(p ? p.phone : '')} · ${state.role === 'doctor' ? 'طبيب' : 'مريض'}${state.isAdmin ? ' · إدارة التطبيق' : ''}</div></div></div>
-      ${state.user.isAnonymous ? '<button class="btn black small" id="convert2">اجعل حسابي رسمياً</button>' : ''}
-      ${p ? '<label>صورتك الشخصية</label><input type="file" id="photoInput" accept="image/*">' : ''}
+      <button class="avatar-btn" id="avatarBtn" aria-label="تغيير الصورة الشخصية">
+        ${p && p.photo ? `<img class="avatar" src="${esc(p.photo)}" alt="">` : '<span class="avatar avatar-fallback">' + ICONS.user + '</span>'}
+        <span class="avatar-badge">${ICONS.camera}</span>
+      </button>
+      <div style="flex:1;min-width:0"><div class="name">${esc(p ? p.name : (state.user.isAnonymous ? 'زائر' : ''))}</div>
+      <div class="muted">${esc(p ? p.phone : '')} · ${state.role === 'doctor' ? 'طبيب' : 'مريض'}${state.isAdmin ? ' · إدارة التطبيق' : ''}</div></div>
+      <button class="role-switch-small" id="switchRole">تبديل الدور</button>
+    </div>
+      ${state.user.isAnonymous ? '<button class="btn black small" id="convert2">إنشاء حسابي</button>' : ''}
+      <input type="file" id="photoCamera" accept="image/*" capture="environment" hidden>
+      <input type="file" id="photoGallery" accept="image/*" hidden>
     </div>
     ${state.role === 'doctor' && p ? '<button class="btn ghost" id="clinicSettings">تعديل مواعيد العيادة وإعداداتها</button>' : ''}
     ${supportButtonsHtml()}
@@ -931,19 +997,39 @@ async function renderAccount() {
       ${accounts.map(a => `<p>${esc(a.name)} — <span dir="ltr">${esc(a.phone)}</span> — ${a.role === 'doctor' ? 'طبيب' : 'مريض'}${a.uid === state.user.uid ? ' · الحساب الحالي' : ''}</p>`).join('') || '<p class="muted">لا توجد حسابات محفوظة.</p>'}
       <p class="muted small">رقم حسابك: ${esc(state.user.uid)}</p>
       <p class="muted small">إصدار التطبيق: ${APP_VERSION}</p></div>
-    <button class="btn ghost" id="switchRole">أنا ${state.role === 'doctor' ? 'مريض ولست طبيباً' : 'طبيب ولست مريضاً'}</button>
     <button class="btn ghost" id="logoutBtn">تسجيل الخروج</button>
     <button class="btn ghost" id="deleteAccountBtn" style="color:var(--red-dark)">حذف الحساب</button>
     ${state.isAdmin ? '<div id="adminPanel"></div>' : ''}`;
   bindSupportButtons();
-  const cv = $('#convert2'); if (cv) cv.onclick = () => renderAuth('patient', true);
-  const ph = $('#photoInput');
-  if (ph) ph.onchange = async () => {
-    if (!ph.files[0]) return;
-    const data = await compressPhoto(ph.files[0]);
+  const cv = $('#convert2'); if (cv) cv.onclick = renderNewAccountChoice;
+  const savePhotoFile = async file => {
+    if (!file) return;
+    if (!p) { toast('أنشئ حسابك أولاً حتى تحفظ صورتك.'); return; }
+    const data = await compressPhoto(file);
     await db.collection('users').doc(state.user.uid).update({ photo: data });
     if (state.role === 'doctor') await db.collection('doctors').doc(state.user.uid).update({ photo: data }).catch(() => {});
     await loadProfile(); toast('حُفظت صورتك'); renderAccount();
+  };
+  ['photoCamera', 'photoGallery'].forEach(id => {
+    const input = $('#' + id);
+    if (input) input.onchange = () => savePhotoFile(input.files[0]);
+  });
+  const av = $('#avatarBtn');
+  if (av) av.onclick = () => {
+    if (!p) { toast('أنشئ حسابك أولاً حتى تضيف صورتك.'); return; }
+    modal(`<h2>الصورة الشخصية</h2>
+      <button class="btn" id="photoTake">${ICONS.camera} التقاط صورة</button>
+      <button class="btn ghost" id="photoPick">اختيار من المعرض</button>
+      ${p.photo ? '<button class="btn ghost" id="photoRemove" style="color:var(--red-dark)">حذف الصورة</button>' : ''}
+      <button class="btn ghost" onclick="closeModal()">إلغاء</button>`);
+    $('#photoTake').onclick = () => { closeModal(); $('#photoCamera').click(); };
+    $('#photoPick').onclick = () => { closeModal(); $('#photoGallery').click(); };
+    const rm = $('#photoRemove');
+    if (rm) rm.onclick = async () => {
+      await db.collection('users').doc(state.user.uid).update({ photo: '' });
+      if (state.role === 'doctor') await db.collection('doctors').doc(state.user.uid).update({ photo: '' }).catch(() => {});
+      closeModal(); await loadProfile(); toast('حُذفت صورتك'); renderAccount();
+    };
   };
   const cs = $('#clinicSettings'); if (cs) cs.onclick = async () => renderDoctorSettings((await myDoctorDoc()) || doctorStub());
   $('#switchRole').onclick = () => { localStorage.removeItem('hajz-role'); state.role = ''; renderRoleChoice(); };
@@ -1019,10 +1105,12 @@ async function registerPush() {
 /* ---------- router ---------- */
 function render(keepSearch) {
   if (!state.role) return renderRoleChoice();
-  $('#topTitle').textContent = state.role === 'doctor' ? 'لوحة تحكم الطبيب' : 'حجز الدكتور';
+  $('#topTitle').textContent = state.view === 'doctors' ? 'الأطباء'
+    : state.role === 'doctor' ? 'لوحة تحكم الطبيب' : 'حجز الدكتور';
   if (state.view === 'notifications') return renderNotifications();
   if (state.view === 'history') return renderHistory();
   if (state.view === 'emergency') return renderEmergency();
   if (state.view === 'account') return renderAccount();
+  if (state.view === 'doctors') return renderPatientHome(keepSearch);
   return state.role === 'doctor' ? renderDoctorHome(keepSearch) : renderPatientHome(keepSearch);
 }

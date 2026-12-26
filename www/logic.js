@@ -7,6 +7,19 @@
   var DAY_NAMES = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 
   function validPhone(p) { return /^01[0-9]{9}$/.test(String(p || '').trim()); }
+  // Triple name: at least three name parts, each at least two letters.
+  function validTripleName(name) {
+    var parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+    return parts.length >= 3 && parts.every(function (p) { return p.replace(/[^\p{L}]/gu, '').length >= 2; });
+  }
+  // Guests and signed-out users browse only; booking needs a patient account.
+  function canBook(user, profile) {
+    if (!user) return { ok: false, reason: 'login' };
+    if (user.isAnonymous) return { ok: false, reason: 'guest' };
+    if (!profile) return { ok: false, reason: 'login' };
+    if (profile.role !== 'patient') return { ok: false, reason: 'doctor' };
+    return { ok: true, reason: '' };
+  }
   function phoneToEmail(p) { return String(p).trim() + '@hajzeldoktor.app'; }
 
   function parseTime(t) { // "HH:MM" -> minutes
@@ -71,7 +84,7 @@
     q = String(q || '').trim().toLowerCase();
     if (!q) return bookings.slice();
     return bookings.filter(function (b) {
-      return [b.patientName, b.patientPhone].join(' ').toLowerCase().indexOf(q) !== -1;
+      return [b.patientName, b.patientPhone, b.patientAltPhone].join(' ').toLowerCase().indexOf(q) !== -1;
     });
   }
   function ratingAvg(ratings) {
@@ -87,7 +100,8 @@
     return turn - nowMins;
   }
   return {
-    DAY_NAMES: DAY_NAMES, validPhone: validPhone, phoneToEmail: phoneToEmail,
+    DAY_NAMES: DAY_NAMES, validPhone: validPhone, validTripleName: validTripleName,
+    canBook: canBook, phoneToEmail: phoneToEmail,
     parseTime: parseTime, fmtTime: fmtTime, dateKey: dateKey, isWorkingDay: isWorkingDay,
     bookableDates: bookableDates, approxMinutes: approxMinutes, aheadCount: aheadCount,
     makeCode: makeCode, searchDoctors: searchDoctors, searchPatients: searchPatients,
